@@ -96,3 +96,61 @@ fn image_lightbox_opens_from_composer_and_sent_images_and_restores_focus(cx: &mu
     assert!(visual.debug_bounds("image-lightbox").is_none());
     std::fs::remove_file(path).unwrap();
 }
+
+#[gpui::test]
+fn image_lightbox_opens_from_mermaid_diagram_and_expand_button(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::input::bind(cx);
+        crate::image_lightbox::bind(cx);
+        cx.set_reduce_motion(true);
+    });
+    let (window, _, active) = super::tests::window(cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    window
+        .update(visual, |shell, _, cx| {
+            shell.sessions[&active].update(cx, |view, cx| {
+                view.summary.has_messages = true;
+                cx.notify();
+            });
+            let transcript = shell.sessions[&active].read(cx).transcript.clone();
+            transcript.update(cx, |view, cx| {
+                view.patch(
+                    0,
+                    vec![monocode_core::transcript::Row {
+                        role: "assistant".into(),
+                        text: "```mermaid\nflowchart LR\n  A[Start] --> B[End]\n```".into(),
+                        first: true,
+                        sent_at: None,
+                    }],
+                    cx,
+                )
+            });
+        })
+        .unwrap();
+    visual.refresh().unwrap();
+    visual
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(200));
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    // Clicking the rendered diagram opens the lightbox immediately.
+    let diagram = visual.debug_bounds("mermaid-image").unwrap();
+    visual.simulate_click(diagram.center(), Default::default());
+    assert!(visual.debug_bounds("image-lightbox").is_some());
+    assert!(visual.debug_bounds("lightbox-image").is_some());
+
+    // Closing with Escape dismisses the lightbox and keeps the inline diagram intact.
+    visual.simulate_keystrokes("escape");
+    assert!(visual.debug_bounds("image-lightbox").is_none());
+    assert!(visual.debug_bounds("mermaid-image").is_some());
+
+    // The header expand button also opens the lightbox.
+    let expand = visual.debug_bounds("mermaid-expand").unwrap();
+    visual.simulate_click(expand.center(), Default::default());
+    assert!(visual.debug_bounds("image-lightbox").is_some());
+    assert!(visual.debug_bounds("lightbox-image").is_some());
+    let close = visual.debug_bounds("close-image-preview").unwrap();
+    visual.simulate_click(close.center(), Default::default());
+    assert!(visual.debug_bounds("image-lightbox").is_none());
+}
