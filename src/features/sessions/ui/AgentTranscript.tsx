@@ -121,6 +121,7 @@ import { useBottomChatMotion } from "../hooks/useBottomChatMotion";
 import { useTranscriptSelection } from "../hooks/useTranscriptSelection";
 import type { TranscriptLayout } from "../../settings/model/appearance";
 import { AgentMarkdown } from "./AgentMarkdown";
+import { hasMarkdownSyntax } from "./markdownComposerHighlight";
 import { MonoWorkTicker } from "./MonoWorkTicker";
 import { monoWorkStatus } from "../model/monoWorkStatus";
 import { isEmojiOnlyMessage } from "../model/emojiMessage";
@@ -2813,15 +2814,27 @@ function UserMessageBlock({
                   {messageLink.afterText}
                 </div>
               ) : displayText ? (
-                <pre
-                  data-selectable-agent-response={block.id}
-                  ref={(element) => {
-                    textRef.current = element;
-                  }}
-                  className={`min-w-0 whitespace-pre-wrap break-words font-sans text-sm ${expanded ? "" : "line-clamp-4"}`}
-                >
-                  {displayText}
-                </pre>
+                hasMarkdownSyntax(displayText) ? (
+                  <div
+                    data-selectable-agent-response={block.id}
+                    ref={(element) => {
+                      textRef.current = element;
+                    }}
+                    className={`user-message-markdown min-w-0 break-words font-sans text-sm ${expanded ? "" : "line-clamp-4"}`}
+                  >
+                    <AgentMarkdown text={displayText} cwd={cwd} />
+                  </div>
+                ) : (
+                  <pre
+                    data-selectable-agent-response={block.id}
+                    ref={(element) => {
+                      textRef.current = element;
+                    }}
+                    className={`min-w-0 whitespace-pre-wrap break-words font-sans text-sm ${expanded ? "" : "line-clamp-4"}`}
+                  >
+                    {displayText}
+                  </pre>
+                )
               ) : null}
               {overflows ? (
                 <button

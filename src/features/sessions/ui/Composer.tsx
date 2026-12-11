@@ -4,13 +4,17 @@ import {
   Check,
   CircleDashed,
   CursorMagicSelection,
+  Eye,
   FilePlus,
+  Pencil,
   Plus,
   Share,
   Square,
   StickyNote,
   X,
 } from "../../../shared/ui/icons";
+import { AgentMarkdown } from "./AgentMarkdown";
+import { MarkdownComposerHighlight } from "./markdownComposerHighlight";
 import {
   useCallback,
   useEffect,
@@ -438,6 +442,8 @@ export function Composer({
   const slashRef = useRef<SlashToken | null>(null);
   const mentionRef = useRef<MentionToken | null>(null);
   const [draft, setDraft] = useState(initialDraft ?? "");
+  const [preview, setPreview] = useState(false);
+  const showPreview = preview && draft.trim().length > 0;
   // React rewrites a textarea's text node whenever defaultValue changes, and
   // WebKit then resets the field, committing any IME composition. Parents
   // re-render with the latest draft (remote sessions on every poll), so keep
@@ -2088,13 +2094,21 @@ export function Composer({
           ) : null}
 
           <div className="relative">
+            {showPreview ? (
+              <div
+                data-composer-preview="true"
+                className={`user-message-markdown max-h-40 overflow-y-auto px-3 text-sm leading-5.5 text-content font-sans ${fieldPadding}`}
+              >
+                <AgentMarkdown text={draft} cwd={cwd} onOpenFile={onOpenFile} />
+              </div>
+            ) : null}
             <div
               ref={highlightRef}
               aria-hidden
               style={{ textIndent: modeIndent }}
               className={`composer-highlight pointer-events-none absolute inset-0 max-h-40 overflow-hidden whitespace-pre-wrap wrap-break-word px-3 text-sm leading-5.5 text-content font-sans ${
                 fieldPadding
-              }`}
+              }${showPreview ? " hidden" : ""}`}
             >
               <ComposerHighlight
                 text={draft}
@@ -2130,7 +2144,7 @@ export function Composer({
               disabled={disabled}
               className={`composer-field scrollbar-none relative max-h-40 w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-3 text-sm leading-5.5 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap font-sans ${
                 fieldPadding
-              }`}
+              }${showPreview ? " hidden" : ""}`}
               onFocus={onFocus}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
@@ -2447,13 +2461,37 @@ export function Composer({
               </button>
             ) : null}
             <div className="flex shrink-0 items-center gap-1">
+              {!compact && draft.trim().length > 0 ? (
+                <ToolButton
+                  label={showPreview ? "Edit markdown" : "Preview markdown"}
+                  active={showPreview}
+                  onClick={() => {
+                    setPreview((current) => {
+                      const next = !current;
+                      if (!next) {
+                        requestAnimationFrame(() => ref.current?.focus());
+                      }
+                      return next;
+                    });
+                  }}
+                >
+                  {showPreview ? (
+                    <Pencil className="size-3.5" strokeWidth={1.6} />
+                  ) : (
+                    <Eye className="size-3.5" strokeWidth={1.6} />
+                  )}
+                </ToolButton>
+              ) : null}
               <ComposerAction
                 busy={busy}
                 disabled={disabled}
                 hasValue={hasValue && !worktreeRemoved}
                 allowBusySubmit={allowBusySubmit}
                 label={draftActive ? "Save draft" : "Send"}
-                onSend={() => submit(ref.current?.value ?? "")}
+                onSend={() => {
+                  setPreview(false);
+                  submit(ref.current?.value ?? "");
+                }}
                 onStop={() => onStop?.()}
               />
             </div>
@@ -2505,6 +2543,7 @@ function ComposerHighlight({
             text={part.text}
             mentions={mentions}
             mcpTags={mcpTags}
+            lineStart={index === 0 ? !mode : parts[index - 1].text.endsWith("\n")}
           />
         ),
       )}
@@ -2517,14 +2556,17 @@ function MentionRuns({
   text,
   mentions,
   mcpTags,
+  lineStart,
 }: {
   text: string;
   mentions: ReadonlyMap<string, ProjectFile>;
   mcpTags: McpTag[];
+  lineStart: boolean;
 }) {
+  const parts = mcpTagParts(text, mcpTags);
   return (
     <>
-      {mcpTagParts(text, mcpTags).map((part, index) =>
+      {parts.map((part, index) =>
         part.tag ? (
           <span
             key={index}
@@ -2534,7 +2576,12 @@ function MentionRuns({
             {part.text}
           </span>
         ) : (
-          <FileMentionRuns key={index} text={part.text} mentions={mentions} />
+          <FileMentionRuns
+            key={index}
+            text={part.text}
+            mentions={mentions}
+            lineStart={index === 0 ? lineStart : parts[index - 1].text.endsWith("\n")}
+          />
         ),
       )}
     </>
@@ -2544,9 +2591,11 @@ function MentionRuns({
 function FileMentionRuns({
   text,
   mentions,
+  lineStart,
 }: {
   text: string;
   mentions: ReadonlyMap<string, ProjectFile>;
+  lineStart: boolean;
 }) {
   const parts = fileMentionParts(text, mentions);
   return (
@@ -2575,7 +2624,11 @@ function FileMentionRuns({
             {part.text.slice(1)}
           </span>
         ) : (
-          part.text
+          <MarkdownComposerHighlight
+            key={index}
+            text={part.text}
+            lineStart={index === 0 ? lineStart : parts[index - 1].text.endsWith("\n")}
+          />
         ),
       )}
     </>

@@ -1042,6 +1042,96 @@ pub(crate) fn selection_text(row: &MarkdownRow) -> String {
     }
 }
 
+pub(crate) fn has_rich_markdown(text: &str) -> bool {
+    let doc = crate::markdown_model::parse_full_hard_breaks(text);
+    if doc.blocks.len() > 1 {
+        return true;
+    }
+    let Some(first) = doc.blocks.first() else {
+        return false;
+    };
+    let parsed_rows = rows(&first.block);
+    if parsed_rows.len() > 1 {
+        return true;
+    }
+    let Some(row) = parsed_rows.first() else {
+        return false;
+    };
+    if row.quote > 0 || row.indent > 0 || row.marker.is_some() {
+        return true;
+    }
+    match &row.part {
+        Part::Text { runs, heading } => {
+            *heading > 0
+                || runs.iter().any(|run| {
+                    run.style.bold
+                        || run.style.italic
+                        || run.style.strikethrough
+                        || run.style.code
+                        || run.style.link.is_some()
+                })
+        }
+        _ => true,
+    }
+}
+
+pub(crate) fn render_compact(text: &str, cwd: &str, id_prefix: &str, now: Instant) -> AnyElement {
+    let mut parsed_rows = Vec::new();
+    for block in &crate::markdown_model::parse_full_hard_breaks(text).blocks {
+        for mut row in rows(&block.block) {
+            if !cwd.is_empty() {
+                resolve_file_links(&mut row, cwd);
+            }
+            parsed_rows.push(row);
+        }
+    }
+    div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .children(parsed_rows.into_iter().enumerate().map(|(ix, row)| {
+            let id: SharedString = format!("{id_prefix}-{ix}").into();
+            let gap = if ix == 0 { 0. } else { row.gap.min(8.) };
+            let content_el: AnyElement = match &row.part {
+                Part::Code { fence, lines } => div()
+                    .id(id.clone())
+                    .overflow_x_scroll()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(content(0.1))
+                    .bg(content(0.04))
+                    .py_1p5()
+                    .child(code_lines(fence, lines.clone(), None, "", false))
+                    .into_any_element(),
+                _ => body(&row, id, Tone::Normal, None, now),
+            };
+            div()
+                .pt(px(gap))
+                .flex()
+                .min_w_0()
+                .gap_2()
+                .pl(px(row.indent as f32 * 14.))
+                .when(row.quote > 0, |d| {
+                    d.border_l_2().border_color(content(0.2)).pl_2p5()
+                })
+                .when_some(row.marker.clone(), |d, marker| {
+                    d.child(
+                        div()
+                            .w_4()
+                            .flex_shrink_0()
+                            .text_color(content(0.7))
+                            .text_size(px(14.))
+                            .line_height(px(24.))
+                            .child(marker),
+                    )
+                })
+                .child(div().flex_1().min_w_0().child(content_el))
+                .into_any_element()
+        }))
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod file_link_tests {
     use super::*;

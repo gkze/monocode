@@ -161,6 +161,7 @@ pub(crate) struct Conversation {
     >,
     attaching: bool,
     file_drag: bool,
+    composer_preview: bool,
     attachment_error: Option<String>,
     app_environment: std::collections::HashMap<String, String>,
     /// The running turn's policy, independent of the next composer's mode.
@@ -619,6 +620,7 @@ impl Conversation {
             attachment_photos: Default::default(),
             attaching: false,
             file_drag: false,
+            composer_preview: false,
             attachment_error: None,
             app_environment: Default::default(),
             app_read_only: false,
@@ -949,6 +951,7 @@ impl Conversation {
             .input
             .update(cx, |i, cx| i.take(cx))
             .unwrap_or_default();
+        self.composer_preview = false;
         let raw = monocode_core::composer::consume_command(&raw, "add-to-folder")
             .map(str::to_owned)
             .unwrap_or(raw);
@@ -2938,7 +2941,24 @@ impl Conversation {
                             .px_3()
                             .pt(px(10.))
                             .pb(px(14.))
-                            .child(self.completion.clone()),
+                            .child({
+                                let input_text = self.input.read(cx).content.clone();
+                                if self.composer_preview && !input_text.trim().is_empty() {
+                                    div()
+                                        .id("composer-markdown-preview")
+                                        .max_h(px(160.))
+                                        .overflow_y_scroll()
+                                        .child(crate::markdown::render_compact(
+                                            &input_text,
+                                            &self.summary.cwd,
+                                            "composer-preview",
+                                            Instant::now(),
+                                        ))
+                                        .into_any_element()
+                                } else {
+                                    self.completion.clone().into_any_element()
+                                }
+                            }),
                     )
                     .child(
                         div()
@@ -3056,6 +3076,45 @@ impl Conversation {
                                             .child(icon("chevron-down", 12.)),
                                     ),
                             )
+                            .when(!self.input.read(cx).content.trim().is_empty(), |d| {
+                                let preview = self.composer_preview;
+                                d.child(
+                                    tool_pill(
+                                        "composer-preview",
+                                        if preview {
+                                            "Edit markdown"
+                                        } else {
+                                            "Preview markdown"
+                                        },
+                                    )
+                                    .aria_label(if preview {
+                                        "Edit markdown"
+                                    } else {
+                                        "Preview markdown"
+                                    })
+                                    .when(preview, |d| d.bg(content(0.2)))
+                                    .w(px(26.))
+                                    .justify_center()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.composer_preview = !this.composer_preview;
+                                        if !this.composer_preview {
+                                            window.focus(&this.input.focus_handle(cx), cx);
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        icon(
+                                            if preview { "pencil-edit-02" } else { "eye" },
+                                            14.,
+                                        )
+                                        .text_color(if preview {
+                                            content(1.)
+                                        } else {
+                                            content(0.55)
+                                        }),
+                                    ),
+                                )
+                            })
                             .child(self.action(has_value, window, cx)),
                     )
                     .children(self.attachment_drop_overlay(12.)),
