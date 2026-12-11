@@ -1,6 +1,8 @@
 //! Native Mermaid previews with a bounded cache shared across virtualized rows.
 use super::*;
-use gpui::{ClipboardItem, Context, IntoElement, RenderImage, RenderOnce, Subscription, Task};
+use gpui::{
+    ClipboardItem, Context, FocusHandle, IntoElement, RenderImage, RenderOnce, Subscription, Task,
+};
 use mermaid_rs_renderer::{LayoutConfig, Theme, compute_layout, parse_mermaid_strict, render_svg};
 use std::{collections::VecDeque, time::Duration};
 #[path = "mermaid_curves.rs"]
@@ -88,8 +90,8 @@ pub(super) struct Diagram {
     pub selection: Option<TextSelection>,
 }
 
-#[derive(Default)]
 struct Preview {
+    focus: FocusHandle,
     key: Option<PreviewKey>,
     result: Option<PreviewResult>,
     source: bool,
@@ -100,6 +102,18 @@ struct Preview {
 }
 
 impl Preview {
+    fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            focus: cx.focus_handle(),
+            key: None,
+            result: None,
+            source: false,
+            copied: false,
+            copy_reset: None,
+            task: None,
+            _release: None,
+        }
+    }
     fn copy(&mut self, code: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(
             code.strip_suffix("\r\n")
@@ -249,23 +263,30 @@ impl RenderOnce for Diagram {
         let state = window.use_keyed_state(
             SharedString::from(format!("{}-mermaid-state", self.id)),
             cx,
-            |_, _| Preview::default(),
+            |_, cx| Preview::new(cx),
         );
         state.update(cx, |state, cx| {
             state.prepare(self.fence.code.clone(), !is_light(), cx)
         });
         let preview = state.read(cx);
+        let focus = preview.focus.clone();
         let is_copied = preview.copied;
-        let has_diagram = matches!(preview.result, Some(Ok(_)));
-        let show_source = preview.source || matches!(preview.result, Some(Err(_)));
-        let ratio = preview
+        let diagram_image = preview
             .result
             .as_ref()
             .and_then(|result| result.as_ref().ok())
-            .map(|image| {
-                let size = image.size(0);
-                size.width.0 as f32 / size.height.0 as f32
-            });
+            .cloned();
+        let has_diagram = diagram_image.is_some();
+        let show_source = preview.source || matches!(preview.result, Some(Err(_)));
+        let diagram_alt = SharedString::from(if self.fence.label.is_empty() {
+            "Mermaid diagram".to_owned()
+        } else {
+            self.fence.label.to_string()
+        });
+        let ratio = diagram_image.as_ref().map(|image| {
+            let size = image.size(0);
+            size.width.0 as f32 / size.height.0 as f32
+        });
         let mut status = match &preview.result {
             None => Some("Rendering diagram…".to_owned()),
             Some(Err(error)) => Some(format!("Unable to preview Mermaid: {error}")),
@@ -292,15 +313,37 @@ impl RenderOnce for Diagram {
                     self.selection,
                 ))
                 .into_any_element()
-        } else if let Some(Ok(image)) = &preview.result {
-            gpui::img(image.clone())
+        } else if let Some(image) = diagram_image.clone() {
+            let open_alt = diagram_alt.clone();
+            let open_image = image.clone();
+            let open_focus = focus.clone();
+            div()
+                .id("mermaid-image")
+                .debug_selector(|| "mermaid-image".into())
+                .role(Role::Button)
+                .focusable()
+                .aria_label(format!("Expand Mermaid diagram\n{}", self.fence.code))
                 .absolute()
                 .inset_0()
-                .debug_selector(|| "mermaid-image".into())
-                .role(Role::Image)
-                .aria_label(format!("Mermaid diagram\n{}", self.fence.code))
                 .size_full()
-                .object_fit(gpui::ObjectFit::Contain)
+                .cursor(gpui::CursorStyle::PointingHand)
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    open_focus.dispatch_action(
+                        &crate::image_lightbox::Open {
+                            source: crate::image_lightbox::Source::Diagram(open_image.clone()),
+                            alt: open_alt.clone(),
+                        },
+                        window,
+                        cx,
+                    );
+                })
+                .child(
+                    gpui::img(image)
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::Contain),
+                )
                 .into_any_element()
         } else {
             div()
@@ -311,6 +354,7 @@ impl RenderOnce for Diagram {
         let copy_state = state.clone();
         div()
             .id(self.id)
+            .track_focus(&focus)
             .w_full()
             .min_w_0()
             .rounded(px(10.))
@@ -355,6 +399,31 @@ impl RenderOnce for Diagram {
                                         cx.notify();
                                     });
                                     cx.stop_propagation();
+                                }),
+                        )
+                    })
+                    .when_some(diagram_image, |d, image| {
+                        let open_alt = diagram_alt.clone();
+                        let open_focus = focus.clone();
+                        d.child(
+                            icon_button("mermaid-expand", "Expand diagram", "maximize-2")
+                                .focusable()
+                                .debug_selector(|| "mermaid-expand".into())
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation()
+                                })
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    open_focus.dispatch_action(
+                                        &crate::image_lightbox::Open {
+                                            source: crate::image_lightbox::Source::Diagram(
+                                                image.clone(),
+                                            ),
+                                            alt: open_alt.clone(),
+                                        },
+                                        window,
+                                        cx,
+                                    );
                                 }),
                         )
                     })
@@ -434,7 +503,7 @@ mod tests {
     fn copying_shows_check_then_resets_and_repeated_copy_restarts_feedback(
         cx: &mut gpui::TestAppContext,
     ) {
-        let preview = cx.new(|_| Preview::default());
+        let preview = cx.new(Preview::new);
         preview.update(cx, |state, cx| state.copy("graph LR; A-->B\r\n", cx));
         assert!(preview.read_with(cx, |state, _| state.copied));
         assert_eq!(
@@ -848,7 +917,7 @@ mod tests {
     fn source_updates_cancel_pending_work_and_theme_changes_replace_pixels(
         cx: &mut gpui::TestAppContext,
     ) {
-        let preview = cx.new(|_| Preview::default());
+        let preview = cx.new(Preview::new);
         preview.update(cx, |this, cx| {
             this.prepare("not a diagram".into(), false, cx)
         });
@@ -899,7 +968,7 @@ mod tests {
 
     #[gpui::test]
     fn cache_reuses_pixels_after_row_release_and_bounds_errors(cx: &mut gpui::TestAppContext) {
-        let preview = cx.new(|_| Preview::default());
+        let preview = cx.new(Preview::new);
         preview.update(cx, |this, cx| {
             this.prepare("graph LR; A-->B".into(), false, cx)
         });
@@ -911,7 +980,7 @@ mod tests {
         });
         drop(preview);
         cx.run_until_parked();
-        let remounted = cx.new(|_| Preview::default());
+        let remounted = cx.new(Preview::new);
         remounted.update(cx, |this, cx| {
             this.prepare("graph LR; A-->B".into(), false, cx);
             assert!(this.task.is_none());
