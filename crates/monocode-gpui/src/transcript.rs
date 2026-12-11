@@ -5354,32 +5354,50 @@ impl TranscriptView {
                             d.child(self.user_link_text(&text, &link, row.key, message_start, cx))
                         })
                         .when(link.is_none(), |d| {
-                            d.child(
-                                div()
-                                    .when(clamp, |d| d.line_clamp(4).text_ellipsis())
-                                    .child({
-                                        let styled = gpui::StyledText::new(text.clone())
-                                            .with_highlights(markdown::mark_styles(
-                                                &text,
-                                                vec![],
-                                                self.search_match
-                                                    .as_ref()
-                                                    .map_or("", |(_, q)| q.as_str()),
-                                                self.search_match.as_ref().is_some_and(
-                                                    |(start, _)| *start == message_start,
-                                                ),
-                                            ));
-                                        let layout = styled.layout().clone();
-                                        let child = styled.into_any_element();
-                                        if let Some(selection) =
-                                            self.text_selection(row.key, message_start, false, cx)
-                                        {
-                                            selection.wrap(text.clone(), layout, child)
-                                        } else {
-                                            child
-                                        }
-                                    }),
-                            )
+                            if user && markdown::has_rich_markdown(&text) {
+                                d.child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .when(clamp, |d| d.max_h(px(96.)).overflow_hidden())
+                                        .child(markdown::render_compact(
+                                            &text,
+                                            self.file_link_base.as_deref().unwrap_or(""),
+                                            &format!("user-md-{message_start}-{}", row.key.1),
+                                            now,
+                                        )),
+                                )
+                            } else {
+                                d.child(
+                                    div()
+                                        .when(clamp, |d| d.line_clamp(4).text_ellipsis())
+                                        .child({
+                                            let styled = gpui::StyledText::new(text.clone())
+                                                .with_highlights(markdown::mark_styles(
+                                                    &text,
+                                                    vec![],
+                                                    self.search_match
+                                                        .as_ref()
+                                                        .map_or("", |(_, q)| q.as_str()),
+                                                    self.search_match.as_ref().is_some_and(
+                                                        |(start, _)| *start == message_start,
+                                                    ),
+                                                ));
+                                            let layout = styled.layout().clone();
+                                            let child = styled.into_any_element();
+                                            if let Some(selection) = self.text_selection(
+                                                row.key,
+                                                message_start,
+                                                false,
+                                                cx,
+                                            ) {
+                                                selection.wrap(text.clone(), layout, child)
+                                            } else {
+                                                child
+                                            }
+                                        }),
+                                )
+                            }
                         })
                     })
                     .children(burst.filter(|burst| !burst.behind_text()).map(|burst| {
