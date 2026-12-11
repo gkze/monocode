@@ -20,7 +20,11 @@ import {
   scanOscCwd,
   type TerminalMetaPatch,
 } from "../model/terminalTab";
-import { isLightScheme, SCHEME_CHANGE_EVENT } from "../../settings/model/appearance";
+import {
+  isLightScheme,
+  MONO_FONT_CHANGE_EVENT,
+  SCHEME_CHANGE_EVENT,
+} from "../../settings/model/appearance";
 import {
   applyTerminalChrome,
   fitTerminal,
@@ -318,6 +322,14 @@ export function TerminalView({ id, cwd, active, onMetaChange }: Props) {
     };
     window.addEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
 
+    const onMonoFontChange = () => {
+      term.options.fontFamily = terminalFont();
+      lastCols = 0;
+      lastRows = 0;
+      schedule();
+    };
+    window.addEventListener(MONO_FONT_CHANGE_EVENT, onMonoFontChange);
+
     term.attachCustomWheelEventHandler(() => {
       if (term.element?.classList.contains("enable-mouse-events")) return true;
       return term.buffer.active.type !== "alternate";
@@ -386,6 +398,7 @@ export function TerminalView({ id, cwd, active, onMetaChange }: Props) {
       host.removeEventListener("copy", onCopy);
       host.removeEventListener("paste", onPaste);
       window.removeEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
+      window.removeEventListener(MONO_FONT_CHANGE_EVENT, onMonoFontChange);
       dataSub.dispose();
       oscFg.dispose();
       oscBg.dispose();

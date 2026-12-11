@@ -358,6 +358,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "zoom font size bigger smaller ui",
     ),
     (
+        "mono-font",
+        Section::Appearance,
+        "Code & terminal font",
+        "font family monospace code editor terminal typeface",
+    ),
+    (
         "collapsed-project-rail",
         Section::Appearance,
         "Collapsed project rail",

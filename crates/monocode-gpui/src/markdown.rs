@@ -440,9 +440,15 @@ fn inline_selected(
     let text = prepared.text.clone();
     let links = prepared.links.clone();
     let urls = prepared.urls.clone();
+    let mono = crate::fonts::mono();
+    let font_overrides: Vec<(Range<usize>, SharedString)> = prepared
+        .code_ranges
+        .iter()
+        .map(|range| (range.clone(), mono.clone()))
+        .collect();
     let styled = StyledText::new(text.clone())
         .with_highlights(highlights)
-        .with_font_family_overrides(prepared.fonts.clone());
+        .with_font_family_overrides(font_overrides);
     let layout = styled.layout().clone();
     let clicked_selection = selection.clone();
     let clicked_layout = layout.clone();

@@ -1690,7 +1690,7 @@ impl Inbox {
                                             .child(
                                                 div()
                                                     .text_size(px(11.))
-                                                    .font_family("monospace")
+                                                    .font_family(crate::fonts::mono())
                                                     .text_color(content(0.35))
                                                     .child(
                                                         commit

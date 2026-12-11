@@ -15,6 +15,7 @@ mod devin_config;
 mod devin_usage;
 mod external_editor;
 mod fs;
+mod fonts;
 mod gitlab;
 mod harness;
 mod harness_updates;
@@ -341,6 +342,7 @@ pub fn run() {
             control::app_cli_path,
             default_cwd,
             home_dir,
+            fonts::list_monospace_fonts,
             notifications::notification_permission,
             notifications::request_notification_permission,
             notifications::show_notification,
