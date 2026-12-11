@@ -1,6 +1,7 @@
 //! Port of src/features/settings/ui/SettingsView.tsx and
 //! src/app/shell/SettingsRail.tsx: the Settings pages, their rail and the
 //! breadcrumb, search and actions the inset layout puts in its title bar.
+pub(crate) mod custom_themes;
 mod data;
 mod keymap;
 #[cfg(test)]
@@ -9,7 +10,7 @@ mod management;
 mod model;
 mod notification_preferences;
 mod pages;
-mod palettes;
+pub(crate) mod palettes;
 mod preferences;
 mod skill_document;
 pub(crate) use palettes::{PALETTES, palette};
@@ -116,6 +117,9 @@ pub(crate) enum SettingsEvent {
     UnarchiveProject(String),
     DeleteProject(String),
     ChooseBackground,
+    ImportTheme,
+    RemoveCustomTheme(String),
+    OpenThemesFolder,
     RemoveWorktree {
         cwd: String,
         path: String,

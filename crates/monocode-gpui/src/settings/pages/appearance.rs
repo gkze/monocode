@@ -108,7 +108,9 @@ impl SettingsView {
                 |this, v, cx| this.update(cx, |p| p.theme = v.into()),
             )],
         )];
-        let options = crate::settings::palettes::PALETTES
+        let custom_themes = crate::settings::custom_themes::list();
+        let custom_active = crate::settings::custom_themes::is_custom(&p.workspace_theme);
+        let mut options: Vec<_> = crate::settings::palettes::PALETTES
             .iter()
             .map(|&(id, label, dark, pale)| {
                 let palette = if light { pale } else { dark };
@@ -124,11 +126,24 @@ impl SettingsView {
                 )
             })
             .collect();
+        for ct in &custom_themes {
+            let palette = ct.variant(light).palette;
+            options.push((
+                ct.id.clone(),
+                SharedString::from(ct.name.clone()),
+                Some(swatch(
+                    palette.surface,
+                    palette.panel,
+                    palette.solid,
+                    palette.accent,
+                )),
+            ));
+        }
         theme.push(self.row(
             Some("workspace-theme"),
             false,
             "Workspace theme",
-            Some("Choose a color preset.".into()),
+            Some("Choose a color preset or imported theme.".into()),
             vec![self.select(
                 "workspace-theme",
                 "Workspace theme",
@@ -139,6 +154,87 @@ impl SettingsView {
                 |this, v, cx| this.update(cx, |p| p.apply_workspace_theme(v)),
             )],
         ));
+        theme.push(self.row(
+            Some("custom-themes"),
+            false,
+            "Custom colorschemes",
+            Some("Import a JSON colorscheme defining paired dark and light palettes.".into()),
+            vec![
+                secondary_button("import-theme", "Import JSON…", false, false)
+                    .child("Import JSON…")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::ImportTheme)))
+                    .into_any_element(),
+                secondary_button("open-themes-folder", "Open folder", false, false)
+                    .child("Open folder")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::OpenThemesFolder)))
+                    .into_any_element(),
+            ],
+        ));
+        if !custom_themes.is_empty() {
+            theme.push(
+                div()
+                    .px_4()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(content(0.08))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .children(custom_themes.iter().enumerate().map(|(ix, ct)| {
+                        let id = ct.id.clone();
+                        let remove_id = ct.id.clone();
+                        let selected = p.workspace_theme == ct.id;
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .id(("custom-theme-item", ix))
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let id = id.clone();
+                                        this.update(cx, |p| p.apply_workspace_theme(id));
+                                    }))
+                                    .child(swatch(
+                                        ct.dark.palette.surface,
+                                        ct.dark.palette.panel,
+                                        ct.dark.palette.solid,
+                                        ct.dark.palette.accent,
+                                    ))
+                                    .child(swatch(
+                                        ct.light.palette.surface,
+                                        ct.light.palette.panel,
+                                        ct.light.palette.solid,
+                                        ct.light.palette.accent,
+                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .text_color(content(if selected { 1. } else { 0.75 }))
+                                            .child(ct.name.clone()),
+                                    ),
+                            )
+                            .child(
+                                secondary_button(
+                                    SharedString::from(format!("remove-custom-theme-{}", ct.id)),
+                                    format!("Remove {}", ct.name),
+                                    true,
+                                    false,
+                                )
+                                .child("Remove")
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(SettingsEvent::RemoveCustomTheme(remove_id.clone()));
+                                })),
+                            )
+                    }))
+                    .into_any_element(),
+            );
+        }
         #[cfg(target_os = "linux")]
         if cx.compositor_name() == "Wayland" {
             theme.push(self.row(
@@ -189,7 +285,12 @@ impl SettingsView {
                     true,
                     "Hue",
                     Some("Base hue for the window and main-pane surfaces.".into()),
-                    vec![self.slider(SliderKind::Hue, format!("{}°", p.theme_hue), false, cx)],
+                    vec![self.slider(
+                        SliderKind::Hue,
+                        format!("{}°", p.theme_hue),
+                        custom_active,
+                        cx,
+                    )],
                 ),
                 self.row(
                     Some("saturation"),
@@ -199,7 +300,7 @@ impl SettingsView {
                     vec![self.slider(
                         SliderKind::Saturation,
                         format!("{}%", p.theme_saturation),
-                        false,
+                        custom_active,
                         cx,
                     )],
                 ),
@@ -215,12 +316,21 @@ impl SettingsView {
                     vec![self.slider(
                         SliderKind::DarkLightness,
                         format!("{}%", p.theme_dark_lightness),
-                        light,
+                        light || custom_active,
                         cx,
                     )],
                 ),
             ];
-        page.push(self.group(None, false, "Color", None, None, color));
+        page.push(self.group(
+            None,
+            false,
+            "Color",
+            custom_active.then(|| {
+                "Custom themes define their own dark and light surface colors.".into()
+            }),
+            None,
+            color,
+        ));
         let translucency = vec![
                 self.row(
                     Some("sidebar-opacity"),

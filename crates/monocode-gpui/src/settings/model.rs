@@ -300,7 +300,13 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "workspace-theme",
         Section::Appearance,
         "Workspace theme",
-        "workspace theme color colour text accent syntax scheme preset harbor moss ember orchid",
+        "workspace theme color colour text accent syntax scheme preset harbor moss ember orchid custom import",
+    ),
+    (
+        "custom-themes",
+        Section::Appearance,
+        "Custom colorschemes",
+        "custom theme import json colorscheme palette dark light pair catppuccin gruvbox",
     ),
     (
         "accent-color",
