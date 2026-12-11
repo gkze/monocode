@@ -158,6 +158,22 @@ pub fn bind(cx: &mut App) {
             KeyBinding::new("cmd-shift-down", SelectDocumentEnd, Some("Composer")),
             KeyBinding::new("cmd-backspace", DeleteToHome, Some("Composer")),
             KeyBinding::new("cmd-delete", DeleteToEnd, Some("Composer")),
+            KeyBinding::new("ctrl-a", Home, Some("Composer")),
+            KeyBinding::new("ctrl-e", End, Some("Composer")),
+            KeyBinding::new("ctrl-shift-a", SelectHome, Some("Composer")),
+            KeyBinding::new("ctrl-shift-e", SelectEnd, Some("Composer")),
+            KeyBinding::new("ctrl-b", Left, Some("Composer")),
+            KeyBinding::new("ctrl-f", Right, Some("Composer")),
+            KeyBinding::new("ctrl-shift-b", SelectLeft, Some("Composer")),
+            KeyBinding::new("ctrl-shift-f", SelectRight, Some("Composer")),
+            KeyBinding::new("ctrl-p", Up, Some("Composer")),
+            KeyBinding::new("ctrl-n", Down, Some("Composer")),
+            KeyBinding::new("ctrl-shift-p", SelectUp, Some("Composer")),
+            KeyBinding::new("ctrl-shift-n", SelectDown, Some("Composer")),
+            KeyBinding::new("ctrl-h", Backspace, Some("Composer")),
+            KeyBinding::new("ctrl-d", Delete, Some("Composer")),
+            KeyBinding::new("ctrl-k", DeleteToEnd, Some("Composer")),
+            KeyBinding::new("alt-enter", Newline, Some("Composer")),
         ]);
     } else {
         cx.bind_keys([
@@ -2534,6 +2550,35 @@ mod native_input_tests {
         assert!(
             last_visual_line.ends_with("selection.")
                 && last_visual_line.len() < input.read_with(cx, |i, _| i.content.len())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn macos_emacs_ctrl_bindings_move_select_and_delete(cx: &mut TestAppContext) {
+        let window = field(cx, false);
+        let input = window.root(cx).unwrap();
+        replace(window, "first line\nsecond word\nlast line", cx);
+        // Cursor is at end of "last line". Move up with ctrl-p, jump to start/end with ctrl-a/ctrl-e.
+        cx.simulate_keystrokes(window.into(), "ctrl-p ctrl-e ctrl-shift-a");
+        assert_eq!(selected(&input, cx), "second word");
+        cx.simulate_keystrokes(window.into(), "ctrl-a ctrl-shift-e");
+        assert_eq!(selected(&input, cx), "second word");
+        // Move forward/back by char and delete forward/backward/to-end.
+        cx.simulate_keystrokes(window.into(), "ctrl-a ctrl-f ctrl-h");
+        assert_eq!(
+            input.read_with(cx, |i, _| i.content.to_string()),
+            "first line\necond word\nlast line"
+        );
+        cx.simulate_keystrokes(window.into(), "ctrl-d");
+        assert_eq!(
+            input.read_with(cx, |i, _| i.content.to_string()),
+            "first line\ncond word\nlast line"
+        );
+        cx.simulate_keystrokes(window.into(), "ctrl-n ctrl-a ctrl-f ctrl-k");
+        assert_eq!(
+            input.read_with(cx, |i, _| i.content.to_string()),
+            "first line\ncond word\nl"
         );
     }
 
