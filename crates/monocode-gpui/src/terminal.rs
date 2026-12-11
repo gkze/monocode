@@ -871,7 +871,7 @@ impl Element for Grid {
                 other => Some(color(other, colors, false)),
             };
             if cell.flags.contains(Flags::INVERSE) {
-                let back = bg.unwrap_or(rgb(CHAT).into());
+                let back = bg.unwrap_or_else(background_base);
                 bg = Some(fg);
                 fg = back;
             }
@@ -1149,18 +1149,13 @@ fn write_note(term: &Arc<FairMutex<Term<Listener>>>, text: &str) {
     parser.advance(&mut *term.lock(), text.as_bytes());
 }
 
-/// TerminalView's ANSI_DARK palette.
-const ANSI: [u32; 16] = [
-    0x1d2428, 0xf87171, 0x4ade80, 0xfbbf24, 0x60a5fa, 0xc084fc, 0x22d3ee, 0xe8eef2, 0x64748b,
-    0xfca5a5, 0x86efac, 0xfde68a, 0x93c5fd, 0xd8b4fe, 0x67e8f9, 0xf8fafc,
-];
 /// oscColors(): what a CLI asking for colours is told.
 const OSC_FOREGROUND: u32 = TEXT;
 const OSC_BACKGROUND: u32 = 0x171717;
 
 fn indexed_rgb(index: u8) -> u32 {
     match index {
-        0..=15 => ANSI[index as usize],
+        0..=15 => crate::theme::ansi_color(index as usize),
         16..=231 => {
             let i = index - 16;
             let level = |v: u8| if v == 0 { 0 } else { 55 + v as u32 * 40 };
@@ -1214,21 +1209,21 @@ fn color(value: AnsiColor, colors: &Colors, foreground: bool) -> Hsla {
                 NamedColor::DimForeground => content(0.66),
                 NamedColor::Background => {
                     if foreground {
-                        rgb(CHAT).into()
+                        background_base()
                     } else {
                         gpui::transparent_black()
                     }
                 }
                 NamedColor::Cursor => accent_color(),
-                NamedColor::DimBlack => dim(ANSI[0]),
-                NamedColor::DimRed => dim(ANSI[1]),
-                NamedColor::DimGreen => dim(ANSI[2]),
-                NamedColor::DimYellow => dim(ANSI[3]),
-                NamedColor::DimBlue => dim(ANSI[4]),
-                NamedColor::DimMagenta => dim(ANSI[5]),
-                NamedColor::DimCyan => dim(ANSI[6]),
-                NamedColor::DimWhite => dim(ANSI[7]),
-                other => rgb(ANSI[(other as usize).min(15)]).into(),
+                NamedColor::DimBlack => dim(crate::theme::ansi_color(0)),
+                NamedColor::DimRed => dim(crate::theme::ansi_color(1)),
+                NamedColor::DimGreen => dim(crate::theme::ansi_color(2)),
+                NamedColor::DimYellow => dim(crate::theme::ansi_color(3)),
+                NamedColor::DimBlue => dim(crate::theme::ansi_color(4)),
+                NamedColor::DimMagenta => dim(crate::theme::ansi_color(5)),
+                NamedColor::DimCyan => dim(crate::theme::ansi_color(6)),
+                NamedColor::DimWhite => dim(crate::theme::ansi_color(7)),
+                other => rgb(crate::theme::ansi_color((other as usize).min(15))).into(),
             }
         }
     }

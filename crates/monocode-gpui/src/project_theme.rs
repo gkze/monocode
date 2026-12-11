@@ -146,6 +146,15 @@ impl ThemeDialog {
     }
     fn palettes(&self, theme: &ProjectTheme, cx: &mut Context<Self>) -> AnyElement {
         let light = self.light;
+        let mut entries: Vec<(String, String, crate::settings::palettes::Palette)> = PALETTES
+            .iter()
+            .map(|&(id, label, dark, pale)| {
+                (id.to_owned(), label.to_owned(), if light { pale } else { dark })
+            })
+            .collect();
+        for custom in crate::settings::custom_themes::list() {
+            entries.push((custom.id.clone(), custom.name.clone(), custom.variant(light).palette));
+        }
         div()
             .debug_selector(|| "project-theme-palettes".into())
             .flex_shrink_0()
@@ -162,17 +171,20 @@ impl ThemeDialog {
                     .flex_wrap()
                     .gap(px(6.))
                     .children(
-                        PALETTES
-                            .iter()
+                        entries
+                            .into_iter()
                             .enumerate()
-                            .map(|(ix, &(id, label, dark, pale))| {
-                                let palette = if light { pale } else { dark };
+                            .map(|(ix, (id, label, palette))| {
                                 let selected = theme.workspace_theme == id;
+                                let click_id = id.clone();
+                                let debug_id = id.clone();
                                 div()
                                     .id(("project-theme-palette", ix))
-                                    .debug_selector(move || format!("project-theme-palette-{id}"))
+                                    .debug_selector(move || {
+                                        format!("project-theme-palette-{debug_id}")
+                                    })
                                     .role(Role::RadioButton)
-                                    .aria_label(label)
+                                    .aria_label(label.clone())
                                     .aria_selected(selected)
                                     .h(px(28.))
                                     .px_2()
@@ -198,9 +210,11 @@ impl ThemeDialog {
                                         // As Appearance's preset picker: the preset's
                                         // dark surface sets the window tint too.
                                         let surface: gpui::Hsla =
-                                            rgb(crate::settings::palette(id, false).surface).into();
+                                            rgb(crate::settings::palette(&click_id, false).surface)
+                                                .into();
+                                        let id = click_id.clone();
                                         this.change(cx, |theme| {
-                                            theme.workspace_theme = id.into();
+                                            theme.workspace_theme = id;
                                             theme.hue = (surface.h * 360.).round() as u32;
                                             theme.saturation = (surface.s * 100.).round() as u32;
                                             theme.dark_lightness =
