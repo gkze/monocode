@@ -1,5 +1,5 @@
 //! Preset colors from workspaceThemes.ts, including surface tints and accents.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Palette {
     pub surface: u32,
     pub panel: u32,
@@ -208,6 +208,9 @@ pub(crate) const PALETTES: &[(&str, &str, Palette, Palette)] = &[
     ),
 ];
 pub(crate) fn palette(id: &str, light: bool) -> Palette {
+    if let Some(custom) = super::custom_themes::find(id) {
+        return custom.variant(light).palette;
+    }
     let row = PALETTES.iter().find(|r| r.0 == id).unwrap_or(&PALETTES[0]);
     if light { row.3 } else { row.2 }
 }
