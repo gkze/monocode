@@ -5,8 +5,10 @@ import { claimTrackpadMagnify } from "../../platform/tauri/trackpadZoom";
 import { LAYER } from "../lib/layers";
 import { X } from "./icons";
 
-type Props = {
-  src: string;
+type Props = (
+  | { src: string; svg?: undefined }
+  | { svg: string; src?: undefined }
+) & {
   alt: string;
   onClose: () => void;
 };
@@ -19,10 +21,10 @@ const DOUBLE_CLICK_SCALE = 2.5;
 const KEY_ZOOM_STEP = 1.25;
 const IDENTITY: View = { scale: 1, x: 0, y: 0 };
 
-export function ImageLightbox({ src, alt, onClose }: Props) {
+export function ImageLightbox({ src, svg, alt, onClose }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const imageRef = useRef<HTMLImageElement>(null);
+  const imageRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [view, setViewState] = useState<View>(IDENTITY);
@@ -124,7 +126,13 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
     };
 
     const onDoubleClick = (event: MouseEvent) => {
-      if (event.target !== imageRef.current) return;
+      if (
+        !imageRef.current ||
+        !(event.target instanceof Node) ||
+        !imageRef.current.contains(event.target)
+      ) {
+        return;
+      }
       if (viewRef.current.scale > MIN_SCALE) setView(IDENTITY);
       else zoomAt(DOUBLE_CLICK_SCALE, event.clientX, event.clientY);
     };
@@ -146,7 +154,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
     };
   }, []);
 
-  const startDrag = (event: React.PointerEvent<HTMLImageElement>) => {
+  const startDrag = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || viewRef.current.scale === MIN_SCALE) return;
     const container = containerRef.current;
     if (!container) return;
@@ -200,24 +208,49 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       }}
       onClick={(event) => event.stopPropagation()}
     >
-      <img
-        ref={imageRef}
-        src={src}
-        alt={alt}
-        draggable={false}
-        onPointerDown={startDrag}
-        className={`max-h-full max-w-full select-none object-contain shadow-2xl ${
-          zoomed
-            ? dragging
-              ? "cursor-grabbing"
-              : "cursor-grab"
-            : "cursor-zoom-in"
-        }`}
-        style={{
-          transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-          transition: dragging ? undefined : "transform 60ms ease-out",
-        }}
-      />
+      {svg !== undefined ? (
+        <div
+          ref={(node) => {
+            imageRef.current = node;
+          }}
+          role="img"
+          aria-label={alt}
+          onPointerDown={startDrag}
+          className={`max-h-full max-w-full select-none rounded-xl border border-content/12 bg-[var(--color-background-base)] p-6 shadow-2xl [&_svg]:block [&_svg]:h-auto [&_svg]:max-h-[calc(100vh-7rem)] [&_svg]:w-auto [&_svg]:max-w-[calc(100vw-7rem)] ${
+            zoomed
+              ? dragging
+                ? "cursor-grabbing"
+                : "cursor-grab"
+              : "cursor-zoom-in"
+          }`}
+          style={{
+            transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+            transition: dragging ? undefined : "transform 60ms ease-out",
+          }}
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      ) : (
+        <img
+          ref={(node) => {
+            imageRef.current = node;
+          }}
+          src={src}
+          alt={alt}
+          draggable={false}
+          onPointerDown={startDrag}
+          className={`max-h-full max-w-full select-none object-contain shadow-2xl ${
+            zoomed
+              ? dragging
+                ? "cursor-grabbing"
+                : "cursor-grab"
+              : "cursor-zoom-in"
+          }`}
+          style={{
+            transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+            transition: dragging ? undefined : "transform 60ms ease-out",
+          }}
+        />
+      )}
       <button
         ref={closeRef}
         type="button"

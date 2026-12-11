@@ -56,6 +56,8 @@ import {
 import { isNoteImagePath } from "../../notes";
 import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 import { InboxMedia } from "../../inbox/ui/InboxMedia";
+import { ImageLightbox } from "../../../shared/ui/ImageLightbox";
+import { Maximize2 } from "../../../shared/ui/icons";
 import { DocumentImage, ImageAltText } from "./DocumentImage";
 import { isLocalMediaPath, LocalMedia } from "./LocalMedia";
 import {
@@ -935,12 +937,14 @@ function MermaidBlock({
 }) {
   const [svg, setSvg] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const colorScheme = useColorScheme();
 
   useEffect(() => {
     if (incomplete) {
       setSvg(null);
       setFailed(false);
+      setExpanded(false);
       return;
     }
     let cancelled = false;
@@ -989,12 +993,44 @@ function MermaidBlock({
   }
 
   return (
-    <div
-      className="mermaid-block overflow-x-auto rounded-[10px] border border-content/10 bg-content/6 p-3"
-      data-streamdown="mermaid-block"
-      dir="ltr"
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
+    <>
+      <div
+        className="mermaid-block group/mermaid relative overflow-x-auto rounded-[10px] border border-content/10 bg-content/6 p-3"
+        data-streamdown="mermaid-block"
+        dir="ltr"
+      >
+        <button
+          type="button"
+          aria-label="Expand diagram"
+          title="Expand diagram"
+          onClick={() => setExpanded(true)}
+          className="absolute right-2 top-2 z-10 grid size-7 place-items-center rounded-md border border-content/10 bg-[var(--color-background-base)]/80 text-content/65 opacity-0 backdrop-blur-sm transition-opacity hover:text-content focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover/mermaid:opacity-100"
+        >
+          <Maximize2 className="size-3.5" strokeWidth={2} />
+        </button>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Expand Mermaid diagram"
+          onClick={() => setExpanded(true)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              setExpanded(true);
+            }
+          }}
+          className="cursor-zoom-in focus-visible:outline-none"
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      </div>
+      {expanded && (
+        <ImageLightbox
+          svg={svg}
+          alt="Mermaid diagram"
+          onClose={() => setExpanded(false)}
+        />
+      )}
+    </>
   );
 }
 
