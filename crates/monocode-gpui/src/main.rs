@@ -438,6 +438,7 @@ fn main() {
             explorer::bind(cx);
             history::bind(cx);
             diff_view::bind(cx);
+            settings::custom_themes::init(&settings::custom_themes::themes_dir());
             fonts::init(cx);
             terminal::bind(cx);
             let modifier = if cfg!(target_os = "macos") {
