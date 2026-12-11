@@ -362,6 +362,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "zoom font size bigger smaller ui",
   },
   {
+    id: "mono-font",
+    section: "appearance",
+    label: "Code & terminal font",
+    keywords: "font family monospace code editor terminal typeface",
+  },
+  {
     id: "collapsed-project-rail",
     section: "appearance",
     label: "Collapsed project rail",
