@@ -1,4 +1,5 @@
 import { QuickWorkspaceControls } from "./QuickWorkspaceControls";
+import { MarkdownComposerHighlight } from "../../sessions/ui/markdownComposerHighlight";
 import {
   workspaceForProject,
   quickWorkspaceLaunch,
@@ -584,10 +585,13 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
                 indent={MODE_INDENT}
                 iconClassName="size-4"
               />
-              {prompt.slice(leadingMode.end)}
+              <MarkdownComposerHighlight
+                text={prompt.slice(leadingMode.end)}
+                lineStart={false}
+              />
             </>
           ) : (
-            prompt
+            <MarkdownComposerHighlight text={prompt} />
           )}
           {prompt.endsWith("\n") ? "\n" : null}
         </div>
