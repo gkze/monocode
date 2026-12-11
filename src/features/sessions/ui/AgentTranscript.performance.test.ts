@@ -127,7 +127,9 @@ it("leaves offscreen messages unmeasured until the browser reveals their turn", 
   );
   const blocks: Block[] = [{ id: "u", role: "user", text: "A long prompt" }];
   act(() => root.render(createElement(AgentTranscript, { blocks })));
-  const text = host.querySelector<HTMLElement>(".user-message-bubble pre")!;
+  const text = host.querySelector<HTMLElement>(
+    ".user-message-bubble [data-selectable-agent-response]",
+  )!;
   const height = vi.fn(() => 120);
   Object.defineProperties(text, {
     scrollHeight: { configurable: true, get: height },

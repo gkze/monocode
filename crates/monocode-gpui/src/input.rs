@@ -3,10 +3,11 @@
 use gpui::{
     App, AvailableSpace, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element,
     ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle,
-    Focusable, GlobalElementId, Hsla, ImgResourceLoader, InspectorElementId, KeyBinding, LayoutId,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Resource, Role,
-    SharedString, Style, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
-    actions, div, fill, point, prelude::*, px, relative, rgb, size,
+    Focusable, FontStyle, FontWeight, GlobalElementId, Hsla, ImgResourceLoader, InspectorElementId,
+    KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    Resource, Role, SharedString, StrikethroughStyle, Style, TextAlign, TextRun, UTF16Selection,
+    UnderlineStyle, Window, WrappedLine, actions, div, fill, point, prelude::*, px, relative, rgb,
+    size,
 };
 use std::{borrow::Cow, ops::Range};
 use unicode_segmentation::UnicodeSegmentation;
@@ -14,6 +15,7 @@ use unicode_segmentation::UnicodeSegmentation;
 mod code;
 mod command;
 mod context_menu;
+mod markdown;
 mod mention;
 mod spelling;
 pub(crate) use command::{Command, CommandRemoved};
@@ -208,6 +210,7 @@ pub struct Input {
     single_line: bool,
     read_only: bool,
     secret: bool,
+    markdown: bool,
     max_chars: Option<usize>,
     centered: bool,
     placeholder: SharedString,
@@ -263,6 +266,7 @@ impl Input {
             single_line: false,
             read_only: false,
             secret: false,
+            markdown: true,
             max_chars: None,
             centered: false,
             placeholder: "Ask, build, or describe a change…".into(),
@@ -297,6 +301,7 @@ impl Input {
         let mut input = Self::new(cx);
         input.height = 20.;
         input.single_line = true;
+        input.markdown = false;
         input.placeholder = "Search".into();
         input.label = "Search sessions".into();
         input
@@ -337,6 +342,7 @@ impl Input {
     pub fn commit_message(cx: &mut Context<Self>) -> Self {
         let mut input = Self::new(cx);
         input.label = "Commit message".into();
+        input.markdown = false;
         input.font_size = 13.;
         input.line_height = 20.;
         input.height = 20.;
@@ -440,6 +446,7 @@ impl Input {
     }
     pub(crate) fn markdown_editor(label: &str, cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
+        input.markdown = true;
         input.label = label.to_string().into();
         input.min_height = 120.;
         input.max_height = 2000.;
@@ -1457,6 +1464,7 @@ struct PaintState {
     lines: Vec<WrappedLine>,
     scroll: Point<Pixels>,
     layout: DisplayLayout,
+    code_pills: Vec<Range<usize>>,
 }
 impl IntoElement for InputElement {
     type Element = Self;
@@ -1573,10 +1581,45 @@ impl Element for InputElement {
             .marked
             .as_ref()
             .map(|range| to_display(range.start)..to_display(range.end));
+        let md_spans: Vec<_> = if !placeholder && i.markdown && !i.secret {
+            markdown::spans(&i.content)
+                .into_iter()
+                .filter_map(|(range, kind)| {
+                    if range.end <= i.content.len()
+                        && i.content.is_char_boundary(range.start)
+                        && i.content.is_char_boundary(range.end)
+                    {
+                        let mapped = to_display(range.start)..to_display(range.end);
+                        (mapped.start < mapped.end).then_some((mapped, kind))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut code_pills: Vec<Range<usize>> = Vec::new();
+        {
+            let mut idx = 0;
+            while idx < md_spans.len() {
+                if md_spans[idx].1 == markdown::SpanKind::CodeMarker
+                    && idx + 2 < md_spans.len()
+                    && md_spans[idx + 1].1 == markdown::SpanKind::Code
+                    && md_spans[idx + 2].1 == markdown::SpanKind::CodeMarker
+                {
+                    code_pills.push(md_spans[idx].0.start..md_spans[idx + 2].0.end);
+                    idx += 3;
+                } else {
+                    idx += 1;
+                }
+            }
+        }
         let mut boundaries = vec![0, text.len()];
         for range in highlights
             .iter()
             .map(|(range, _)| range)
+            .chain(md_spans.iter().map(|(range, _)| range))
             .chain(marked.iter())
         {
             boundaries.extend([range.start, range.end]);
@@ -1591,6 +1634,16 @@ impl Element for InputElement {
             .filter(|pair| pair[0] < pair[1])
             .map(|pair| {
                 let at = pair[0];
+                let mut font = run.font.clone();
+                let mut strikethrough = None;
+                let mut underline = marked
+                    .as_ref()
+                    .filter(|range| range.contains(&at))
+                    .map(|_| UnderlineStyle {
+                        color: Some(style.color),
+                        thickness: px(1.),
+                        wavy: false,
+                    });
                 let color = if command.is_some_and(|c| c.icon_range().contains(&at)) {
                     crate::theme::content(0.)
                 } else if let Some(command) = command.filter(|c| c.name_range().contains(&at)) {
@@ -1603,21 +1656,66 @@ impl Element for InputElement {
                     } else {
                         crate::theme::accent_color()
                     }
+                } else if let Some((_, kind)) =
+                    md_spans.iter().find(|(range, _)| range.contains(&at))
+                {
+                    match kind {
+                        markdown::SpanKind::Marker => crate::theme::content(0.35),
+                        markdown::SpanKind::CodeMarker => {
+                            font = gpui::font(crate::fonts::mono());
+                            crate::theme::content(0.28)
+                        }
+                        markdown::SpanKind::Heading => {
+                            font.weight = FontWeight::BOLD;
+                            crate::theme::content(1.)
+                        }
+                        markdown::SpanKind::Quote => crate::theme::content(0.7),
+                        markdown::SpanKind::Bold => {
+                            font.weight = FontWeight::BOLD;
+                            crate::theme::content(1.)
+                        }
+                        markdown::SpanKind::Italic => {
+                            font.style = FontStyle::Italic;
+                            run.color
+                        }
+                        markdown::SpanKind::Strike => {
+                            let muted = crate::theme::content(0.5);
+                            strikethrough = Some(StrikethroughStyle {
+                                color: Some(muted),
+                                thickness: px(1.),
+                            });
+                            muted
+                        }
+                        markdown::SpanKind::Code => {
+                            font = gpui::font(crate::fonts::mono());
+                            crate::theme::content(0.95)
+                        }
+                        markdown::SpanKind::CodeBlock => {
+                            font = gpui::font(crate::fonts::mono());
+                            crate::theme::content(0.8)
+                        }
+                        markdown::SpanKind::Link => {
+                            let accent = crate::theme::accent_color();
+                            if underline.is_none() {
+                                underline = Some(UnderlineStyle {
+                                    color: Some(accent.opacity(0.6)),
+                                    thickness: px(1.),
+                                    wavy: false,
+                                });
+                            }
+                            accent
+                        }
+                    }
                 } else {
                     run.color
                 };
                 TextRun {
                     len: pair[1] - at,
+                    font,
                     color,
-                    underline: marked
-                        .as_ref()
-                        .filter(|range| range.contains(&at))
-                        .map(|_| UnderlineStyle {
-                            color: Some(style.color),
-                            thickness: px(1.),
-                            wavy: false,
-                        }),
-                    ..run.clone()
+                    background_color: None,
+                    underline,
+                    strikethrough,
                 }
             })
             .collect();
@@ -1687,6 +1785,7 @@ impl Element for InputElement {
             lines,
             scroll: point(scroll_x, scroll_y),
             layout,
+            code_pills,
         }
     }
     fn paint(
@@ -1730,6 +1829,43 @@ impl Element for InputElement {
             for line in &state.lines {
                 let height = line.size(line_height).height;
                 if y + height >= bounds.top() && y < bounds.bottom() {
+                    for pill in &state.code_pills {
+                        if pill.end <= base || pill.start >= base + line.len() {
+                            continue;
+                        }
+                        let p_start = pill.start.saturating_sub(base).min(line.len());
+                        let p_end = pill.end.saturating_sub(base).min(line.len());
+                        if p_start >= p_end {
+                            continue;
+                        }
+                        let a = line
+                            .position_for_index(p_start, line_height)
+                            .unwrap_or_default();
+                        let b = line
+                            .position_for_index(p_end, line_height)
+                            .unwrap_or_default();
+                        let mut py = a.y;
+                        while py <= b.y {
+                            let left = if py == a.y { a.x } else { px(0.) };
+                            let right = if py == b.y { b.x } else { bounds.size.width };
+                            let pad_x = px(2.);
+                            let inset_y = px(0.5);
+                            w.paint_quad(
+                                fill(
+                                    Bounds::new(
+                                        point(x + left - pad_x, y + py + inset_y),
+                                        size(
+                                            (right - left + pad_x * 2.).max(px(4.)),
+                                            (line_height - inset_y * 2.).max(px(12.)),
+                                        ),
+                                    ),
+                                    crate::theme::content(0.08),
+                                )
+                                .corner_radii(px(6.)),
+                            );
+                            py += line_height;
+                        }
+                    }
                     let start = selection.start.saturating_sub(base).min(line.len());
                     let end = selection.end.saturating_sub(base).min(line.len());
                     if start < end {
