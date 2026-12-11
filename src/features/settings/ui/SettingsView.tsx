@@ -41,6 +41,7 @@ import {
   ColorSwatchRow,
 } from "../../../shared/ui/ColorPickerPopover";
 import { Popover } from "../../../shared/ui/Popover";
+import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { JiraSettings } from "./JiraSettings";
 import { GradientBlurBackground } from "./GradientBlurBackground";
@@ -71,6 +72,7 @@ import {
   applyThemePreference,
   applyThemeTint,
   applyWorkspaceTheme,
+  applyMonoFont,
   BODY_GLASS_DEFAULT,
   INSET_LAYOUT_DEFAULT,
   INSET_GLASS_DEFAULT,
@@ -91,6 +93,8 @@ import {
   loadChatBackgroundSessionOpacity,
   loadChatBackgroundScope,
   loadDiffPalette,
+  loadMonoFont,
+  listSystemMonospaceFonts,
   loadNewThreadBackgroundEffect,
   loadThemeDarkLightness,
   loadThemePreference,
@@ -111,6 +115,7 @@ import {
   saveChatBackgroundSessionOpacity,
   saveChatBackgroundScope,
   saveDiffPalette,
+  saveMonoFont,
   setNewThreadBackgroundEffect,
   saveThemeDarkLightness,
   saveThemePreference,
@@ -145,6 +150,7 @@ import {
   type ThemePreference,
   type ChatBackgroundScope,
   DIFF_PALETTE_DEFAULT,
+  MONO_FONT_DEFAULT,
   type DiffPalette,
   NEW_THREAD_BACKGROUND_EFFECTS,
   NEW_THREAD_BACKGROUND_EFFECT_LABELS,
@@ -1989,6 +1995,17 @@ function useAppearanceSettings(
     null,
   );
   const [uiScale, setUiScale] = useState(loadUiScale);
+  const [monoFont, setMonoFont] = useState<string | null>(loadMonoFont);
+  const [systemMonoFonts, setSystemMonoFonts] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    void listSystemMonospaceFonts().then((fonts) => {
+      if (active) setSystemMonoFonts(fonts);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [storedCollapsedProjectRailMode, setStoredCollapsedProjectRailMode] =
     useState<CollapsedProjectRailMode>(loadCollapsedProjectRailMode);
   const collapsedProjectRailMode =
@@ -2136,6 +2153,13 @@ function useAppearanceSettings(
     void applyUiScale(next);
   }, []);
 
+  const onMonoFont = useCallback((value: string | null) => {
+    const next = value?.trim() ? value.trim() : null;
+    saveMonoFont(next);
+    applyMonoFont(next);
+    setMonoFont(next);
+  }, []);
+
   const onCollapsedProjectRailMode = useCallback(
     (next: CollapsedProjectRailMode) => {
       saveCollapsedProjectRailMode(next);
@@ -2168,6 +2192,7 @@ function useAppearanceSettings(
     onNewThreadBackgroundEffect(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
     if (chatBackgroundPath) void onClearChatBackground();
     onUiScale(Math.round(UI_SCALE_DEFAULT * 100));
+    onMonoFont(MONO_FONT_DEFAULT);
     onCollapsedProjectRailMode(COLLAPSED_PROJECT_RAIL_MODE_DEFAULT);
   }, [
     chatBackgroundPath,
@@ -2189,6 +2214,7 @@ function useAppearanceSettings(
     onTint,
     onDarkLightness,
     onUiScale,
+    onMonoFont,
     onCollapsedProjectRailMode,
   ]);
 
@@ -2214,6 +2240,8 @@ function useAppearanceSettings(
     chatBackgroundBusy,
     chatBackgroundError,
     uiScale,
+    monoFont,
+    systemMonoFonts,
     collapsedProjectRailMode,
     onThemePreference,
     onAccentColor,
@@ -2234,6 +2262,7 @@ function useAppearanceSettings(
     onDiffPalette,
     onNewThreadBackgroundEffect,
     onUiScale,
+    onMonoFont,
     onCollapsedProjectRailMode,
     restoreDefaults,
   };
@@ -2508,6 +2537,33 @@ function AppearancePage({ appearance }: { appearance: AppearanceSettings }) {
             }))}
             onChange={(value) => appearance.onUiScale(Number(value))}
           />
+        </Row>
+        <Row
+          id="mono-font"
+          label="Code & terminal font"
+          description="System monospace font used for code, diffs, and the terminal."
+        >
+          <div className="w-52">
+            <SearchableSelect
+              label="Code & terminal font"
+              value={appearance.monoFont ?? ""}
+              options={[
+                { value: "", label: "Default" },
+                ...(appearance.monoFont &&
+                !appearance.systemMonoFonts.includes(appearance.monoFont)
+                  ? [{ value: appearance.monoFont, label: appearance.monoFont }]
+                  : []),
+                ...appearance.systemMonoFonts.map((family) => ({
+                  value: family,
+                  label: family,
+                })),
+              ]}
+              searchPlaceholder="Search monospace fonts…"
+              emptyLabel="No matching monospace fonts"
+              align="end"
+              onChange={(value) => appearance.onMonoFont(value || null)}
+            />
+          </div>
         </Row>
         <Row
           id="show-excluded-files"

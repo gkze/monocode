@@ -14,7 +14,7 @@ pub(super) struct PreparedRun {
 pub(super) struct PreparedInline {
     pub text: SharedString,
     pub runs: Vec<PreparedRun>,
-    pub fonts: Vec<(Range<usize>, SharedString)>,
+    pub code_ranges: Vec<Range<usize>>,
     pub links: Vec<Range<usize>>,
     pub urls: Vec<String>,
 }
@@ -22,7 +22,7 @@ impl PreparedInline {
     pub fn new(runs: &[InlineRun], heading: bool) -> Self {
         let mut text = String::new();
         let mut prepared = Vec::new();
-        let mut fonts = Vec::new();
+        let mut code_ranges = Vec::new();
         let mut links = Vec::new();
         let mut urls = Vec::new();
         let mut word = 0;
@@ -50,7 +50,7 @@ impl PreparedInline {
                 }
             }
             if style.code || style.math {
-                fonts.push((range.clone(), crate::fonts::mono().into()));
+                code_ranges.push(range.clone());
             }
             if let Some(url) = &style.link {
                 links.push(range.clone());
@@ -67,7 +67,7 @@ impl PreparedInline {
         Self {
             text: text.into(),
             runs: prepared,
-            fonts,
+            code_ranges,
             links,
             urls,
         }
@@ -192,7 +192,7 @@ impl RenderCache {
                         .iter()
                         .map(|run| run.style.link.as_ref().map_or(0, String::capacity))
                         .sum::<usize>()
-                    + inline.fonts.capacity() * std::mem::size_of::<(Range<usize>, SharedString)>()
+                    + inline.code_ranges.capacity() * std::mem::size_of::<Range<usize>>()
                     + inline.links.capacity() * std::mem::size_of::<Range<usize>>()
             })
             + if Arc::ptr_eq(source, &prepared.row) {
