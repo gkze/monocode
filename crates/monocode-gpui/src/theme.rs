@@ -48,9 +48,11 @@ struct Tokens {
     shell: Hsla,
     pane: Hsla,
     inset_pane: Hsla,
+    floating: Option<Hsla>,
     syntax: [u32; 11],
     diff: [u32; 4],
     diff_strong: bool,
+    ansi: [u32; 16],
 }
 thread_local! {
     /// What views paint with: the target, or a step of the tween toward it.
@@ -92,34 +94,77 @@ pub(crate) fn configure_project(
             p.theme_dark_lightness,
         ),
     };
-    let palette = crate::settings::palette(workspace_theme, light);
+    let custom_theme = crate::settings::custom_themes::find(workspace_theme);
+    let palette = match &custom_theme {
+        Some(theme) => theme.variant(light).palette,
+        None => crate::settings::palette(workspace_theme, light),
+    };
     let glass = window_glass(p, system_light);
-    // Both layouts derive their surface roles from the same saved settings.
-    let shell = gpui::hsla(
-        hue.min(360) as f32 / 360.,
-        saturation.min(100) as f32 / 100.,
-        if light {
-            0.97
-        } else {
-            dark_lightness.min(30) as f32 / 100.
-        },
-        if glass {
+    let (shell, pane, inset_pane, floating) = if let Some(theme) = &custom_theme {
+        let variant = theme.variant(light);
+        let mut shell: Hsla = rgb(variant.palette.surface).into();
+        shell.a = if glass {
             p.sidebar_opacity.clamp(15, 100) as f32 / 100.
         } else {
             1.
-        },
-    );
-    let mut pane = shell;
-    pane.a = if glass && p.body_glass { 0.28 } else { 1. };
-    // The window already paints its glass tint. A glass content card reveals
-    // that layer directly; adding another tint would hide the desktop twice.
-    // Solid content keeps its deeper dark tone or white light appearance.
-    let mut inset_pane = shell;
-    inset_pane.l = if light { 1. } else { shell.l * 0.45 };
-    inset_pane.a = if glass && p.body_glass { 0. } else { 1. };
+        };
+        let mut pane: Hsla = rgb(variant.palette.panel).into();
+        pane.a = if glass && p.body_glass { 0.28 } else { 1. };
+        let mut inset_pane: Hsla = rgb(variant.palette.panel).into();
+        inset_pane.a = if glass && p.body_glass { 0. } else { 1. };
+        let mut floating: Hsla = rgb(variant.palette.solid).into();
+        floating.a = 1.;
+        (shell, pane, inset_pane, Some(floating))
+    } else {
+        // Both layouts derive their surface roles from the same saved settings.
+        let shell = gpui::hsla(
+            hue.min(360) as f32 / 360.,
+            saturation.min(100) as f32 / 100.,
+            if light {
+                0.97
+            } else {
+                dark_lightness.min(30) as f32 / 100.
+            },
+            if glass {
+                p.sidebar_opacity.clamp(15, 100) as f32 / 100.
+            } else {
+                1.
+            },
+        );
+        let mut pane = shell;
+        pane.a = if glass && p.body_glass { 0.28 } else { 1. };
+        // The window already paints its glass tint. A glass content card reveals
+        // that layer directly; adding another tint would hide the desktop twice.
+        // Solid content keeps its deeper dark tone or white light appearance.
+        let mut inset_pane = shell;
+        inset_pane.l = if light { 1. } else { shell.l * 0.45 };
+        inset_pane.a = if glass && p.body_glass { 0. } else { 1. };
+        (shell, pane, inset_pane, None)
+    };
     let custom = accent_color
         .filter(|s| s.len() == 7)
         .and_then(|s| u32::from_str_radix(s.trim_start_matches('#'), 16).ok());
+    let default_diff = diff_palette(&p.diff_palette, light);
+    let diff = match &custom_theme {
+        Some(theme) if p.diff_palette == "default" => {
+            theme.variant(light).diff.unwrap_or(default_diff)
+        }
+        _ => default_diff,
+    };
+    let syntax = match &custom_theme {
+        Some(theme) => theme
+            .variant(light)
+            .syntax
+            .unwrap_or_else(|| default_syntax_palette(light)),
+        None => syntax_palette(workspace_theme, light),
+    };
+    let ansi = match &custom_theme {
+        Some(theme) => theme
+            .variant(light)
+            .ansi
+            .unwrap_or(if light { DEFAULT_ANSI_LIGHT } else { DEFAULT_ANSI_DARK }),
+        None => if light { DEFAULT_ANSI_LIGHT } else { DEFAULT_ANSI_DARK },
+    };
     let tokens = Tokens {
         light,
         ink: rgb(palette.content).into(),
@@ -128,9 +173,11 @@ pub(crate) fn configure_project(
         shell,
         pane,
         inset_pane,
-        diff: diff_palette(&p.diff_palette, light),
+        floating,
+        diff,
         diff_strong: p.diff_palette == "high-contrast",
-        syntax: syntax_palette(workspace_theme, light),
+        syntax,
+        ansi,
     };
     let now = std::time::Instant::now();
     if TARGET.with(|t| t.replace(Some(tokens))) != Some(tokens) {
@@ -193,8 +240,16 @@ impl Tokens {
             shell: color(self.shell, to.shell),
             pane: color(self.pane, to.pane),
             inset_pane: color(self.inset_pane, to.inset_pane),
+            floating: match (self.floating, to.floating) {
+                (None, None) => None,
+                (from, to_float) => Some(color(
+                    from.unwrap_or(self.pane),
+                    to_float.unwrap_or(to.pane),
+                )),
+            },
             syntax: std::array::from_fn(|i| hex(self.syntax[i], to.syntax[i])),
             diff: std::array::from_fn(|i| hex(self.diff[i], to.diff[i])),
+            ansi: std::array::from_fn(|i| hex(self.ansi[i], to.ansi[i])),
             ..*to
         }
     }
@@ -325,6 +380,10 @@ pub(crate) fn is_light() -> bool {
 /// The opaque card behind popovers and modals in light themes, and wherever
 /// the renderer has no backdrop blur.
 pub(crate) fn floating_fill() -> Hsla {
+    if let Some(mut fill) = TOKENS.with(|tokens| tokens.borrow().as_ref().and_then(|t| t.floating)) {
+        fill.a = 1.;
+        return fill;
+    }
     let mut fill = if is_light() {
         inset_pane_fill()
     } else {
@@ -583,6 +642,26 @@ pub(crate) fn black(alpha: f32) -> Hsla {
     gpui::hsla(0., 0., 0., alpha)
 }
 
+pub(crate) const DEFAULT_ANSI_DARK: [u32; 16] = [
+    0x1d2428, 0xf87171, 0x4ade80, 0xfbbf24, 0x60a5fa, 0xc084fc, 0x22d3ee, 0xe8eef2, 0x64748b,
+    0xfca5a5, 0x86efac, 0xfde68a, 0x93c5fd, 0xd8b4fe, 0x67e8f9, 0xf8fafc,
+];
+pub(crate) const DEFAULT_ANSI_LIGHT: [u32; 16] = [
+    0x24292f, 0xcf222e, 0x116329, 0x9a6700, 0x0969da, 0x8250df, 0x1b7c83, 0x6e7781, 0x57606a,
+    0xa40e26, 0x1a7f37, 0xbf8700, 0x218bff, 0xa475f9, 0x3192aa, 0x8c959f,
+];
+
+pub(crate) fn ansi_color(index: usize) -> u32 {
+    let idx = index.min(15);
+    TOKENS
+        .with(|t| t.borrow().as_ref().map(|t| t.ansi[idx]))
+        .unwrap_or(DEFAULT_ANSI_DARK[idx])
+}
+
+pub(crate) fn default_syntax_palette(light: bool) -> [u32; 11] {
+    syntax_palette("default", light)
+}
+
 const SYNTAX_KEYS: [&str; 11] = [
     "keyword", "callable", "string", "type", "tag", "number", "comment", "property", "meta",
     "invalid", "heading",
@@ -713,5 +792,70 @@ mod composer_tests {
         assert!(configure_project(&preferences, None, false, false));
         assert!(!tweening());
         assert_eq!(accent_color(), app_accent);
+    }
+
+    #[test]
+    fn custom_theme_pair_applies_explicit_dark_and_light_surfaces_and_ansi() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "monocode-theme-test-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("catppuccin-test.json");
+        let themes_dir = dir.join("themes");
+        std::fs::write(
+            &src,
+            r##"{
+              "id": "catppuccin-test",
+              "name": "Catppuccin Test",
+              "dark": {
+                "surface": "#181825",
+                "panel": "#1e1e2e",
+                "solid": "#313244",
+                "content": "#cdd6f4",
+                "accent": "#cba6f7",
+                "ansi": [
+                  "#45475a", "#f38ba8", "#a6e3a1", "#f9e2af",
+                  "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de",
+                  "#585b70", "#f38ba8", "#a6e3a1", "#f9e2af",
+                  "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8"
+                ]
+              },
+              "light": {
+                "surface": "#e6e9ef",
+                "panel": "#eff1f5",
+                "solid": "#ccd0da",
+                "content": "#4c4f69",
+                "accent": "#8839ef"
+              }
+            }"##,
+        )
+        .unwrap();
+        crate::settings::custom_themes::import_file(&src, &themes_dir).unwrap();
+
+        let mut prefs = crate::settings::Preferences::default();
+        prefs.workspace_theme = "catppuccin-test".into();
+        prefs.theme = "dark".into();
+        prefs.body_glass = false;
+        configure(&prefs, false);
+        assert_eq!(accent_color(), rgb(0xcba6f7).into());
+        assert_eq!(content(1.), rgb(0xcdd6f4).into());
+        assert_eq!(floating_fill(), rgb(0x313244).into());
+        assert_eq!(ansi_color(1), 0xf38ba8);
+
+        prefs.theme = "light".into();
+        configure(&prefs, false);
+        assert_eq!(accent_color(), rgb(0x8839ef).into());
+        assert_eq!(content(1.), rgb(0x4c4f69).into());
+        assert_eq!(shell_fill(), rgb(0xe6e9ef).into());
+        assert_eq!(pane_fill(), rgb(0xeff1f5).into());
+        assert_eq!(floating_fill(), rgb(0xccd0da).into());
+
+        crate::settings::custom_themes::remove("catppuccin-test", &themes_dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

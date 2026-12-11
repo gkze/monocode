@@ -220,6 +220,13 @@ impl Shell {
                     cx,
                 ),
                 SettingsEvent::ChooseBackground => this.choose_chat_background(cx),
+                SettingsEvent::ImportTheme => this.import_custom_theme(cx),
+                SettingsEvent::RemoveCustomTheme(id) => this.remove_custom_theme(id, cx),
+                SettingsEvent::OpenThemesFolder => {
+                    let dir = crate::settings::custom_themes::themes_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    cx.reveal_path(&dir);
+                }
                 SettingsEvent::ResetMono(id) => {
                     if let Some(m) = this.monos.clone() {
                         let reset = m.update(cx, |m, cx| m.reset_defaults(id, cx));
@@ -394,6 +401,77 @@ impl Shell {
             footer.set_remaining(self.workspace.preferences.show_remaining_usage, cx)
         });
     }
+    fn import_custom_theme(&mut self, cx: &mut Context<Self>) {
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = prompt.await
+                && let Some(path) = paths.first()
+            {
+                let source = path.clone();
+                let dir = crate::settings::custom_themes::themes_dir();
+                let work = cx.background_executor().spawn(async move {
+                    crate::settings::custom_themes::import_file(&source, &dir)
+                });
+                let result = work.await;
+                let _ = this.update_in(cx, |this, window, cx| match result {
+                    Ok(imported) => {
+                        if let Some(first) = imported.first() {
+                            this.workspace
+                                .preferences
+                                .apply_workspace_theme(first.id.clone());
+                        }
+                        this.apply_preferences(cx);
+                        this.persist(cx);
+                        this.sync_settings(cx);
+                        if let Some(settings) = &this.settings {
+                            settings.update(cx, |_, cx| cx.notify());
+                        }
+                        cx.refresh_windows();
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        let prompt = window.prompt(
+                            gpui::PromptLevel::Critical,
+                            "Cannot import theme",
+                            Some(&error),
+                            &["OK"],
+                            cx,
+                        );
+                        cx.spawn(async move |_, _| {
+                            let _ = prompt.await;
+                        })
+                        .detach();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn remove_custom_theme(&mut self, id: &str, cx: &mut Context<Self>) {
+        let dir = crate::settings::custom_themes::themes_dir();
+        if crate::settings::custom_themes::remove(id, &dir).is_ok() {
+            if self.workspace.preferences.workspace_theme == id {
+                self.workspace
+                    .preferences
+                    .apply_workspace_theme("default".into());
+                self.apply_preferences(cx);
+                self.persist(cx);
+            }
+            self.sync_settings(cx);
+            if let Some(settings) = &self.settings {
+                settings.update(cx, |_, cx| cx.notify());
+            }
+            cx.refresh_windows();
+            cx.notify();
+        }
+    }
+
     fn choose_chat_background(&mut self, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: true,
