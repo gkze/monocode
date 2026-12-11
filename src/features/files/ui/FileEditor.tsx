@@ -42,7 +42,10 @@ import {
 import { loadFileViewMode, saveFileViewMode } from "../model/fileViewMode";
 import { useColorScheme } from "../../../shared/hooks/useColorScheme";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import { isLightScheme } from "../../settings/model/appearance";
+import {
+  isLightScheme,
+  MONO_FONT_CHANGE_EVENT,
+} from "../../settings/model/appearance";
 import { loadAutosave, loadFormatOnSave } from "../../settings/model/settings";
 import { formatText } from "../../../shared/lib/format";
 import {
@@ -995,6 +998,15 @@ export function CodeMirrorEditor({
     }
     view.focus();
   }, [active, path]);
+
+  useEffect(() => {
+    const onMonoFontChange = () => {
+      viewRef.current?.requestMeasure();
+    };
+    window.addEventListener(MONO_FONT_CHANGE_EVENT, onMonoFontChange);
+    return () =>
+      window.removeEventListener(MONO_FONT_CHANGE_EVENT, onMonoFontChange);
+  }, []);
 
   useEffect(() => {
     if (!active) setSelectionTarget(null);
