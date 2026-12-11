@@ -13,7 +13,8 @@ flowchart LR
 ```
 
 Use **Source** to inspect the diagram text, **Diagram** to return to its preview,
-and **Copy** to copy the original Mermaid source. The diagram follows the app's
+**Expand** (or click the diagram) to open it in the zoomable lightbox, and
+**Copy** to copy the original Mermaid source. The diagram follows the app's
 light or dark theme. Source remains searchable and can be selected in chat.
 
 ```mermaid

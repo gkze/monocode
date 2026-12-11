@@ -7,10 +7,31 @@ use gpui::{
 };
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) enum Source {
     Path(PathBuf),
     Embedded { data: Arc<str>, mime: SharedString },
+    Diagram(Arc<RenderImage>),
+}
+
+impl PartialEq for Source {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Path(a), Self::Path(b)) => a == b,
+            (
+                Self::Embedded {
+                    data: a_data,
+                    mime: a_mime,
+                },
+                Self::Embedded {
+                    data: b_data,
+                    mime: b_mime,
+                },
+            ) => a_data == b_data && a_mime == b_mime,
+            (Self::Diagram(a), Self::Diagram(b)) => a.id == b.id,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -133,10 +154,17 @@ impl ImageLightbox {
             })
             .detach();
         }
+        let initial_image = match &open.source {
+            Source::Diagram(image) => Some(image.clone()),
+            _ => None,
+        };
         // GPUI keeps decoded files and atlas sprites until told; closing the
-        // preview must give back the full-resolution copy.
+        // preview must give back the full-resolution copy. Shared diagram
+        // images are owned by the Mermaid cache/preview instead.
         cx.on_release(|this, cx| {
-            if let Some(image) = this.image.take() {
+            if let Some(image) = this.image.take()
+                && !matches!(this.source, Source::Diagram(_))
+            {
                 cx.drop_image(image, None);
             }
             if let Source::Path(path) = &this.source {
@@ -147,7 +175,7 @@ impl ImageLightbox {
         Self {
             source: open.source,
             alt: open.alt,
-            image: None,
+            image: initial_image,
             failed: false,
             focus,
             restore,
@@ -241,11 +269,17 @@ impl Render for ImageLightbox {
                 Err(_) => self.failed = true,
             }
         }
+        const DIAGRAM_PADDING: f32 = 20.;
+        let framed = matches!(self.source, Source::Diagram(_));
         self.viewport = window.viewport_size();
         if let Some(image) = &self.image {
             let natural = image.size(0);
+            let extra = if framed { DIAGRAM_PADDING * 2. } else { 0. };
             self.image_size = fitted_size(
-                size(px(natural.width.0 as f32), px(natural.height.0 as f32)),
+                size(
+                    px(natural.width.0 as f32 + extra),
+                    px(natural.height.0 as f32 + extra),
+                ),
                 self.viewport,
             );
         }
@@ -400,7 +434,14 @@ impl Render for ImageLightbox {
                                 .blur_radius(px(50.))
                                 .spread_radius(px(-12.)),
                         ])
-                        .child(img(image).size_full()),
+                        .when(framed, |d| {
+                            d.rounded(px(12.))
+                                .border_1()
+                                .border_color(crate::theme::content(0.12))
+                                .bg(crate::theme::floating_fill())
+                                .p(px(DIAGRAM_PADDING))
+                        })
+                        .child(img(image).size_full().object_fit(gpui::ObjectFit::Contain)),
                 )
             })
             .when(self.failed, |d| {
