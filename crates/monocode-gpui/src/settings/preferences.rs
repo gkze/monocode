@@ -54,6 +54,7 @@ pub(crate) struct Preferences {
     pub chat_background_session: u32,
     pub collapsed_project_rail: String,
     pub ui_scale: u32,
+    pub mono_font: Option<String>,
     pub show_excluded_files: bool,
     // Chat
     pub transcript_layout: String,
@@ -149,6 +150,7 @@ impl Default for Preferences {
             chat_background_session: 24,
             collapsed_project_rail: "compact".into(),
             ui_scale: 100,
+            mono_font: None,
             show_excluded_files: false,
             transcript_layout: "chat".into(),
             anchor_prompts: true,
@@ -254,6 +256,7 @@ impl Preferences {
         self.chat_background_effect = d.chat_background_effect;
         self.chat_background = d.chat_background;
         self.ui_scale = d.ui_scale;
+        self.mono_font = d.mono_font;
         self.collapsed_project_rail = d.collapsed_project_rail;
     }
 }
@@ -325,5 +328,17 @@ mod decoration_tests {
         assert!(!restored.wayland_window_decorations);
         restored.restore_appearance();
         assert!(restored.wayland_window_decorations);
+    }
+
+    #[test]
+    fn mono_font_defaults_persists_and_restores() {
+        let mut prefs: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(prefs.mono_font, None);
+        prefs.mono_font = Some("Berkeley Mono".into());
+        let saved = serde_json::to_string(&prefs).unwrap();
+        let mut restored: Preferences = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.mono_font.as_deref(), Some("Berkeley Mono"));
+        restored.restore_appearance();
+        assert_eq!(restored.mono_font, None);
     }
 }

@@ -7,8 +7,14 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 import {
   ACCENT_COLOR_DEFAULT,
+  applyMonoFont,
   CHAT_BACKGROUND_OPACITY_DEFAULT,
   CHAT_BACKGROUND_SCOPE_DEFAULT,
+  formatCssFontFamily,
+  loadMonoFont,
+  MONO_FONT_CHANGE_EVENT,
+  MONO_FONT_DEFAULT,
+  saveMonoFont,
   loadChatBackgroundOpacity,
   loadAccentColor,
   loadChatBackgroundPath,
@@ -426,5 +432,62 @@ describe("dark theme lightness setting", () => {
     expect(loadThemeDarkLightness()).toBe(0);
     saveThemeDarkLightness(100);
     expect(loadThemeDarkLightness()).toBe(30);
+  });
+});
+
+describe("custom monospace font setting", () => {
+  beforeEach(mockLocalStorage);
+  afterEach(() => {
+    localStorage.removeItem("monocode.monoFont");
+    document.documentElement.style.removeProperty("--font-mono");
+    document.documentElement.style.removeProperty("--font-terminal");
+  });
+
+  it("defaults to null and trims stored family names", () => {
+    expect(MONO_FONT_DEFAULT).toBeNull();
+    expect(loadMonoFont()).toBeNull();
+    saveMonoFont("  Berkeley Mono  ");
+    expect(loadMonoFont()).toBe("Berkeley Mono");
+    saveMonoFont("   ");
+    expect(loadMonoFont()).toBeNull();
+  });
+
+  it("formats family names safely for CSS font stacks", () => {
+    expect(formatCssFontFamily("Berkeley Mono")).toBe('"Berkeley Mono"');
+    expect(formatCssFontFamily('My "Mono" \\ Font')).toBe(
+      '"My \\"Mono\\" \\\\ Font"',
+    );
+  });
+
+  it("applies CSS custom properties and dispatches change events", () => {
+    const seen: (string | null)[] = [];
+    const target = new EventTarget();
+    const listener = (event: Event) => {
+      seen.push((event as CustomEvent<string | null>).detail);
+    };
+    target.addEventListener(MONO_FONT_CHANGE_EVENT, listener);
+    vi.stubGlobal("window", target);
+    try {
+      applyMonoFont("Iosevka");
+      expect(
+        document.documentElement.style.getPropertyValue("--font-mono"),
+      ).toMatch(/^"Iosevka", /);
+      expect(
+        document.documentElement.style.getPropertyValue("--font-terminal"),
+      ).toMatch(/^"Iosevka", /);
+      expect(seen).toEqual(["Iosevka"]);
+
+      applyMonoFont(null);
+      expect(
+        document.documentElement.style.getPropertyValue("--font-mono"),
+      ).toBe("");
+      expect(
+        document.documentElement.style.getPropertyValue("--font-terminal"),
+      ).toBe("");
+      expect(seen).toEqual(["Iosevka", null]);
+    } finally {
+      target.removeEventListener(MONO_FONT_CHANGE_EVENT, listener);
+      vi.unstubAllGlobals();
+    }
   });
 });

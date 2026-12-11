@@ -30,12 +30,13 @@ vi.mock("../model/terminalLayout", () => ({
 }));
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
+    options: ITerminalOptions;
     constructor(options: ITerminalOptions) {
+      this.options = options;
       xterm.options.push(options);
     }
     cols = 80;
     rows = 24;
-    options = {};
     parser = { registerOscHandler: () => ({ dispose() {} }) };
     buffer = {
       active: { type: "normal" },
@@ -293,9 +294,10 @@ it("does not hold a different terminal behind another one's teardown", async () 
   }
 });
 
-it("uses the terminal-specific font stack", async () => {
+it("uses the terminal-specific font stack and updates live on font change", async () => {
   const { host, root } = setup();
   const stack = '"Test Nerd Font", monospace';
+  const nextStack = '"Berkeley Mono", monospace';
   document.documentElement.style.setProperty("--font-terminal", stack);
   try {
     await act(async () => {
@@ -304,6 +306,11 @@ it("uses the terminal-specific font stack", async () => {
       );
     });
     expect(xterm.options[0]?.fontFamily).toBe(stack);
+    document.documentElement.style.setProperty("--font-terminal", nextStack);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("monocode:monofontchange"));
+    });
+    expect(xterm.options[0]?.fontFamily).toBe(nextStack);
   } finally {
     await act(async () => {
       root.unmount();

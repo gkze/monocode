@@ -379,6 +379,9 @@ impl Shell {
         crate::settings::apply_keybindings(&self.workspace.preferences, cx);
         // After the keymap, so the menu shows rebound shortcuts.
         crate::app_menu::install(&self.workspace.preferences, cx);
+        if crate::fonts::set_mono(self.workspace.preferences.mono_font.as_deref()) {
+            cx.refresh_windows();
+        }
         cx.set_global(self.workspace.preferences.clone());
         self.sync_right_panel(cx);
         if let Some(center) = crate::accounts::get(cx) {

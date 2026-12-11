@@ -46,6 +46,7 @@ const CHAT_BACKGROUND_SCOPE_KEY = "monocode.chatBackgroundScope";
 const NEW_THREAD_BACKGROUND_EFFECT_KEY = "monocode.newThreadBackgroundEffect";
 const CHANGES_VIEW_KEY = "monocode.changesView";
 const DIFF_PALETTE_KEY = "monocode.diffPalette";
+const MONO_FONT_KEY = "monocode.monoFont";
 const SHOW_EXCLUDED_FILES_KEY = "monocode.showExcludedFiles";
 let chatBackgroundRevision = Date.now();
 let nativeGlassReady = false;
@@ -54,6 +55,15 @@ let glassSyncGeneration = 0;
 
 export const CHAT_BACKGROUND_PATH_CHANGE_EVENT =
   "monocode:chat-background-path-change";
+export const MONO_FONT_CHANGE_EVENT = "monocode:monofontchange";
+export const MONO_FONT_DEFAULT: string | null = null;
+
+const DEFAULT_MONO_STACK =
+  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+const DEFAULT_TERMINAL_FALLBACK_STACK =
+  'ui-monospace, SFMono-Regular, Menlo, Monaco, "Symbols Nerd Font Mono", "Symbols Nerd Font", "MesloLGS NF", "MesloLGS Nerd Font Mono", "FiraCode Nerd Font Mono", "Hack Nerd Font Mono", "CaskaydiaCove Nerd Font Mono", Consolas, "Liberation Mono", "Courier New", monospace';
+
+let monospaceFontsPromise: Promise<string[]> | null = null;
 
 export type ColorScheme = "dark" | "light";
 export type ThemePreference = ColorScheme | "system";
@@ -428,6 +438,9 @@ export function initAppearance() {
   // window that wrote the value.
   window.addEventListener("storage", (event) => {
     if (event.key === null || THEME_KEYS.has(event.key)) applyStoredTheme();
+    if (event.key === null || event.key === MONO_FONT_KEY) {
+      applyMonoFont(loadMonoFont());
+    }
   });
   applySidebarOpacity(loadSidebarOpacity());
   applySidebarBlur(loadSidebarBlur());
@@ -437,6 +450,7 @@ export function initAppearance() {
   applyChatBackgroundSessionOpacity(loadChatBackgroundSessionOpacity());
   applyChatBackgroundScope(loadChatBackgroundScope());
   applyDiffPalette(loadDiffPalette());
+  applyMonoFont(loadMonoFont());
   void applyUiScale(loadUiScale());
 }
 
@@ -1191,4 +1205,63 @@ export function subscribeShowExcludedFiles(onStoreChange: () => void) {
   window.addEventListener(SHOW_EXCLUDED_FILES_CHANGE_EVENT, onStoreChange);
   return () =>
     window.removeEventListener(SHOW_EXCLUDED_FILES_CHANGE_EVENT, onStoreChange);
+}
+
+function normalizeMonoFont(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function formatCssFontFamily(family: string): string {
+  const escaped = family.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return `"${escaped}"`;
+}
+
+export function loadMonoFont(): string | null {
+  try {
+    return normalizeMonoFont(localStorage.getItem(MONO_FONT_KEY));
+  } catch {
+    return MONO_FONT_DEFAULT;
+  }
+}
+
+export function saveMonoFont(value: string | null) {
+  const next = normalizeMonoFont(value);
+  try {
+    if (next) localStorage.setItem(MONO_FONT_KEY, next);
+    else localStorage.removeItem(MONO_FONT_KEY);
+  } catch {
+    // private mode / quota
+  }
+}
+
+export function applyMonoFont(value: string | null) {
+  const next = normalizeMonoFont(value);
+  if (typeof document !== "undefined") {
+    const root = document.documentElement;
+    if (next) {
+      const quoted = formatCssFontFamily(next);
+      root.style.setProperty("--font-mono", `${quoted}, ${DEFAULT_MONO_STACK}`);
+      root.style.setProperty(
+        "--font-terminal",
+        `${quoted}, ${DEFAULT_TERMINAL_FALLBACK_STACK}`,
+      );
+    } else {
+      root.style.removeProperty("--font-mono");
+      root.style.removeProperty("--font-terminal");
+    }
+  }
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<string | null>(MONO_FONT_CHANGE_EVENT, { detail: next }),
+  );
+}
+
+export function listSystemMonospaceFonts(): Promise<string[]> {
+  if (!monospaceFontsPromise) {
+    monospaceFontsPromise = invoke<string[]>("list_monospace_fonts")
+      .then((fonts) => (Array.isArray(fonts) ? fonts : []))
+      .catch(() => []);
+  }
+  return monospaceFontsPromise;
 }

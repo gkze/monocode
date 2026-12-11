@@ -382,6 +382,28 @@ impl SettingsView {
                 )
             })
             .collect();
+        let current_mono = p.mono_font.as_deref().unwrap_or("");
+        let mut mono_options: Vec<(String, SharedString, Option<AnyElement>)> =
+            vec![(String::new(), SharedString::from("Default"), None)];
+        let installed_monos = crate::fonts::monospace_families(cx);
+        if !current_mono.is_empty()
+            && !installed_monos
+                .iter()
+                .any(|family| family == current_mono)
+        {
+            mono_options.push((
+                current_mono.to_owned(),
+                SharedString::from(current_mono.to_owned()),
+                None,
+            ));
+        }
+        mono_options.extend(installed_monos.iter().map(|family| {
+            (
+                family.clone(),
+                SharedString::from(family.clone()),
+                None,
+            )
+        }));
         let mut layout = vec![
             self.row(
                 Some("inset-layout"),
@@ -413,6 +435,24 @@ impl SettingsView {
                         if let Ok(v) = v.parse() {
                             this.update(cx, |p| p.ui_scale = v)
                         }
+                    },
+                )],
+            ),
+            self.row(
+                Some("mono-font"),
+                false,
+                "Code & terminal font",
+                Some("System monospace font used for code, diffs, and the terminal.".into()),
+                vec![self.select(
+                    "mono-font",
+                    "Code & terminal font",
+                    current_mono,
+                    mono_options,
+                    Some(208.),
+                    cx,
+                    |this, v, cx| {
+                        let next = (!v.trim().is_empty()).then_some(v);
+                        this.update(cx, |p| p.mono_font = next);
                     },
                 )],
             ),
