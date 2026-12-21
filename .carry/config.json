@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "upstream": {
+    "url": "https://github.com/hardbeat920/monocode.git",
+    "branch": "main"
+  },
+  "fork": {
+    "remote": "origin",
+    "branch": "carry/published"
+  },
+  "patches": [
+    {
+      "id": "table-code-wrap",
+      "branch": "carry/patches/table-code-wrap",
+      "description": "Native: wrap long inline code inside Markdown table cells"
+    },
+    {
+      "id": "custom-themes",
+      "branch": "carry/patches/custom-themes",
+      "description": "Native: support custom light/dark JSON colorschemes",
+      "requires": [
+        "table-code-wrap"
+      ]
+    },
+    {
+      "id": "code-font",
+      "branch": "carry/patches/code-font",
+      "description": "Add custom code and terminal font setting",
+      "requires": [
+        "custom-themes"
+      ]
+    },
+    {
+      "id": "mermaid-lightbox",
+      "branch": "carry/patches/mermaid-lightbox",
+      "description": "Open Mermaid diagrams in the zoomable lightbox",
+      "requires": [
+        "code-font"
+      ]
+    },
+    {
+      "id": "composer-markdown",
+      "branch": "carry/patches/composer-markdown",
+      "description": "Highlight Markdown in the composer",
+      "requires": [
+        "mermaid-lightbox"
+      ]
+    },
+    {
+      "id": "macos-keys",
+      "branch": "carry/patches/macos-keys",
+      "description": "Native: add macOS Ctrl text-editing keybindings in composer",
+      "requires": [
+        "composer-markdown"
+      ]
+    }
+  ],
+  "verify": [
+    [
+      "cargo",
+      "metadata",
+      "--locked",
+      "--no-deps",
+      "--format-version",
+      "1",
+      "--manifest-path",
+      "crates/monocode-gpui/Cargo.toml"
+    ],
+    [
+      "node",
+      "--test",
+      "scripts/bundle-native-macos.test.mjs",
+      "scripts/native-dependencies.test.mjs"
+    ]
+  ]
+}
