@@ -21,6 +21,7 @@ jobs:
     outputs:
       candidate: ${{ steps.refresh.outputs.candidate }}
       run: ${{ steps.refresh.outputs.run }}
+      reviews: ${{ steps.refresh.outputs.reviews }}
     steps:
       - name: Check out the control branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,7 +46,7 @@ jobs:
 
       - name: Refresh the stack
         id: refresh
-        uses: gkze/carry@0df4413820e21fb496c82afc149e5f67f565ec61 # v0.10.0
+        uses: gkze/carry@29b85ddf729c7246aa64aed5618d7d4c168430b3 # v0.11.0
         with:
           command: refresh
           state: ${{ runner.temp }}/carry
@@ -63,12 +64,16 @@ jobs:
     permissions:
       contents: write
       actions: read
-    if: github.repository == 'gkze/monocode' && github.ref == 'refs/heads/carry/control'
+    if: >-
+      always() && github.repository == 'gkze/monocode' &&
+      github.ref == 'refs/heads/carry/control' &&
+      (needs.refresh.result == 'success' || needs.refresh.outputs.reviews != '')
     needs: refresh
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
       promotion: ${{ steps.promote.outputs.promotion }}
+      reviews: ${{ steps.promote.outputs.reviews }}
     steps:
       - name: Check out the control branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,9 +89,22 @@ jobs:
 
       - name: Publish the stack
         id: promote
-        uses: gkze/carry@0df4413820e21fb496c82afc149e5f67f565ec61 # v0.10.0
+        uses: gkze/carry@29b85ddf729c7246aa64aed5618d7d4c168430b3 # v0.11.0
         with:
           command: promote
-          manifest: ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run }}/manifest.json
+          manifest: >-
+            ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run }}/${{
+            needs.refresh.result == 'success' && 'manifest.json' ||
+            'reviews.json' }}
           transfer: ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run }}/transfer.git
           token: ${{ github.token }}
+
+  review-prs:
+    if: always() && github.repository == 'gkze/monocode' && needs.promote.result == 'success'
+    needs: [refresh, promote]
+    permissions:
+      pull-requests: write
+    uses: ./.github/workflows/review-prs.yml
+    with:
+      reviews: ${{ needs.promote.outputs.reviews }}
+      clear_resolved: ${{ needs.refresh.result == 'success' && 'true' || 'false' }}
